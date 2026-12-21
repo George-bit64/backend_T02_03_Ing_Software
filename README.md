@@ -1,0 +1,178 @@
+# SGRH: Sistema de Gestión de Reservas de Hoteles
+
+Versión inicial del README; se completará a medida que avance el proyecto.
+
+API REST para la gestión de reservas de un hotel de hasta 80 habitaciones: configuración, clientes, habitaciones y reservas, facturación y pagos, ingresos y egresos, y reportes. El alcance es **solo backend**: no incluye interfaz web.
+
+## Stack
+
+| Pieza | Tecnología |
+|---|---|
+| Lenguaje | Java 21 |
+| Framework | Spring Boot 4.2.1 |
+| Base de datos | PostgreSQL 16 |
+| Migraciones | Flyway |
+| Seguridad | Spring Security con JWT (HS256) y contraseñas con BCrypt |
+| Documentación | springdoc-openapi (Swagger UI) |
+| Pruebas | JUnit 5, Mockito y Testcontainers (PostgreSQL) |
+
+## Arquitectura
+
+Paquete base `ec.edu.ups.sgrh`, organizado por capas:
+
+| Paquete | Contenido |
+|---|---|
+| `model` | Entidades JPA y enumeraciones |
+| `repository` | Interfaces Spring Data JPA |
+| `service` | Interfaces `XService` e implementaciones `XServiceImpl` con las reglas de negocio y las transacciones |
+| `controller` | Controladores REST: solo HTTP y documentación OpenAPI |
+| `response` | Envoltorio de respuesta `ResponseRest` y DTO de salida |
+
+Paquetes de apoyo: `request` (DTO de entrada con Bean Validation), `exception` (excepciones de negocio y manejo global de errores), `config` (seguridad, JWT, OpenAPI y reloj) e `integration` (adaptadores externos).
+
+Flujo de una petición:
+
+```
+controller → service → repository → PostgreSQL
+```
+
+Los controllers nunca acceden a `repository` ni devuelven entidades JPA.
+
+### Formato de respuesta
+
+Todas las respuestas, también las de error, usan `ResponseRest`, con dos listas que nunca son nulas: `data` y `errors`.
+
+Éxito (`200 OK`):
+
+```json
+{
+  "data": [
+    { "id": "3f1c2a8e-5b7d-4c1e-9a2b-1d2e3f4a5b6c", "usuario": "mlopez", "perfil": "RECEPCIONISTA", "activo": true }
+  ],
+  "errors": []
+}
+```
+
+Error de validación (`400 Bad Request`, un error por campo):
+
+```json
+{
+  "data": [],
+  "errors": [
+    { "codigo": 400, "mensaje": "La contraseña debe tener entre 8 y 72 caracteres", "campo": "clave" }
+  ]
+}
+```
+
+Sin autenticación o sin permiso (`401` / `403`), el mensaje es siempre `"Acceso no autorizado"`, con `"campo": null`. Los errores nunca incluyen trazas, SQL ni nombres de restricciones de la base de datos.
+
+## Estado actual
+
+### Implementado
+
+Primero se construyó la base del backend:
+
+- **Base:** estructura por capas, `ResponseRest`/`ErrorRest`, manejo global de errores, seguridad y OpenAPI.
+- **Usuarios y parámetros:** login con JWT, gestión de usuarios con bloqueo tras 5 intentos fallidos, parámetros del hotel versionados y bitácora de operaciones (RF-01, RF-02, RF-04).
+
+### Pendiente
+
+| Módulo | Requerimientos |
+|---|---|
+| Cuentas y reglas contables | RF-03 |
+| Clientes | RF-05, RF-06, RF-08 |
+| Habitaciones, tipos y tarifas | RF-09 |
+| Disponibilidad y reservas | RF-10, RF-11, RF-12 |
+| Pagos con ingreso y asiento contable | RF-21, RF-23, RF-25 |
+| Ciclo de la reserva: modificación, cancelación, check-in y check-out | RF-14, RF-15, RF-17, RF-18 |
+| Facturación electrónica | RF-19, RF-20 |
+| Gastos | RF-24, RF-25 |
+| Reportes: libro diario, huéspedes y ocupación | RF-26, RF-27, RF-28 |
+| No-show, historial, correo, nota de crédito y exportación | RF-16, RF-07, RF-13, RF-22, RF-29 |
+
+## Cómo ejecutar
+
+### Requisitos
+
+- JDK 21
+- Docker, para PostgreSQL y para las pruebas de integración
+
+### 1. Levantar PostgreSQL
+
+```bash
+docker run -d --name sgrh-db -p 5432:5432 \
+  -e POSTGRES_DB=sgrh -e POSTGRES_USER=sgrh -e POSTGRES_PASSWORD=sgrh \
+  postgres:16
+```
+
+Flyway crea el esquema al arrancar la aplicación.
+
+### 2. Variables de entorno obligatorias
+
+Los valores son de ejemplo; usa los tuyos.
+
+```bash
+export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/sgrh
+export SPRING_DATASOURCE_USERNAME=sgrh
+export SPRING_DATASOURCE_PASSWORD=sgrh
+
+# Clave de firma del JWT: 32 caracteres o más. La aplicación no arranca sin ella.
+export SGRH_JWT_SECRET="$(openssl rand -base64 48)"
+
+# Hash BCrypt de la clave inicial del usuario "admin" (nunca la clave en texto plano).
+# Ejemplo con htpasswd (paquete apache2-utils o httpd-tools):
+export SGRH_ADMIN_CLAVE_HASH="$(htpasswd -bnBC 10 "" 'CambiaEstaClave2026' | tr -d ':\n')"
+```
+
+Después del primer ingreso, actualiza la cédula y el correo del usuario `admin`, que se crean con valores provisionales.
+
+### 3. Ejecutar y probar
+
+```bash
+./mvnw spring-boot:run   # inicia la API en http://localhost:8080
+./mvnw test              # pruebas; las de integración necesitan Docker en ejecución
+```
+
+## Cómo probar la API
+
+1. Abre Swagger UI en <http://localhost:8080/swagger-ui.html>. La especificación OpenAPI está en <http://localhost:8080/v3/api-docs>.
+2. Inicia sesión:
+
+   ```bash
+   curl -s -X POST http://localhost:8080/api/v1/auth/login \
+     -H "Content-Type: application/json" \
+     -d '{"usuario":"admin","clave":"CambiaEstaClave2026"}'
+   ```
+
+   La respuesta trae el token en `data[0].token`. Es válido 8 horas.
+3. Envía el token en cada petición protegida:
+
+   ```bash
+   curl -s http://localhost:8080/api/v1/usuarios -H "Authorization: Bearer <token>"
+   ```
+
+   En Swagger UI, usa el botón **Authorize** y pega el token.
+
+## Endpoints disponibles
+
+| Método | Ruta | Descripción | Perfil autorizado |
+|---|---|---|---|
+| POST | `/api/v1/auth/login` | Iniciar sesión y obtener el JWT | Público |
+| POST | `/api/v1/usuarios` | Crear usuario | ADMINISTRADOR |
+| GET | `/api/v1/usuarios` | Listar usuarios (paginado con `page` y `size`) | ADMINISTRADOR |
+| GET | `/api/v1/usuarios/{id}` | Consultar usuario | ADMINISTRADOR |
+| PUT | `/api/v1/usuarios/{id}` | Editar usuario; la contraseña es opcional | ADMINISTRADOR |
+| PATCH | `/api/v1/usuarios/{id}/activacion` | Activar o desactivar usuario | ADMINISTRADOR |
+| PATCH | `/api/v1/usuarios/{id}/desbloqueo` | Desbloquear una cuenta bloqueada por intentos fallidos | ADMINISTRADOR |
+| POST | `/api/v1/parametros` | Crear una nueva versión de los parámetros del hotel | ADMINISTRADOR |
+| GET | `/api/v1/parametros/vigente` | Consultar los parámetros vigentes | ADMINISTRADOR |
+| GET | `/api/v1/parametros` | Historial de versiones de parámetros (paginado) | ADMINISTRADOR |
+
+Reglas que aplican hoy:
+
+- Las contraseñas tienen 8 caracteres o más y se guardan con BCrypt.
+- Tras 5 intentos fallidos la cuenta se bloquea hasta que un Administrador la desbloquee.
+- Un usuario inactivo no puede iniciar sesión.
+- Siempre debe quedar al menos un Administrador activo.
+- Cada cambio de parámetros crea una versión nueva, sin modificar las anteriores.
+- Toda creación o modificación queda registrada en la bitácora.
