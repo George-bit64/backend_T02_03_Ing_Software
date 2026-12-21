@@ -16,6 +16,9 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Hash BCrypt de la clave inicial del Administrador (semilla de V1). Nunca la clave en texto plano.
+    placeholders:
+      "[admin_clave_hash]": ${SGRH_ADMIN_CLAVE_HASH}
   jackson:
     time-zone: America/Guayaquil
 
@@ -29,3 +32,9 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+# Seguridad JWT (A-03): HS256, clave solo por variable de entorno (mínimo 32 caracteres), 8 horas.
+sgrh:
+  jwt:
+    secreto: ${SGRH_JWT_SECRET:}
+    expiracion: 8h

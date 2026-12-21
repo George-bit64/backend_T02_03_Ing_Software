@@ -1,0 +1,18 @@
+package ec.edu.ups.sgrh.service;
+
+/**
+ * Acciones que se registran en la bitácora (RNF-06).
+ */
+public final class AccionBitacora {
+
+    public static final String CREAR = "CREAR";
+    public static final String MODIFICAR = "MODIFICAR";
+    public static final String ACTIVAR = "ACTIVAR";
+    public static final String DESACTIVAR = "DESACTIVAR";
+    public static final String DESBLOQUEAR = "DESBLOQUEAR";
+    /** Bloqueo automático tras 5 intentos fallidos; lo firma el usuario sistema (P-10). */
+    public static final String BLOQUEAR = "BLOQUEAR";
+
+    private AccionBitacora() {
+    }
+}

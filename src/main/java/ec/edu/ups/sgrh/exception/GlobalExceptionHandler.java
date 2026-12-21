@@ -106,6 +106,11 @@ public class GlobalExceptionHandler {
 
     // ---------- 401 / 403 lanzados dentro del controller (seguridad por método) ----------
 
+    @ExceptionHandler(AccesoNoAutorizadoException.class)
+    public ResponseEntity<ResponseRest<Object>> manejarAccesoNoAutorizado(AccesoNoAutorizadoException ex) {
+        return responder(HttpStatus.UNAUTHORIZED, new ErrorRest(401, MensajesError.ACCESO_NO_AUTORIZADO));
+    }
+
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ResponseRest<Object>> manejarNoAutenticado(AuthenticationException ex) {
         return responder(HttpStatus.UNAUTHORIZED, new ErrorRest(401, MensajesError.ACCESO_NO_AUTORIZADO));
