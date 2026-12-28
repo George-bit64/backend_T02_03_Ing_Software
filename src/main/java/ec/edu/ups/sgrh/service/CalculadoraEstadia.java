@@ -103,6 +103,12 @@ final class CalculadoraEstadia {
         return redondear(importe.multiply(porcentaje).divide(CIEN));
     }
 
+    /** Cociente con 2 decimales; cero si el divisor es cero. Para los promedios de la ocupación (RF-28). */
+    static BigDecimal dividir(BigDecimal dividendo, long divisor) {
+        return divisor == 0 ? redondear(BigDecimal.ZERO)
+                : dividendo.divide(BigDecimal.valueOf(divisor), 2, RoundingMode.HALF_UP);
+    }
+
     private static BigDecimal redondear(BigDecimal valor) {
         return valor.setScale(2, RoundingMode.HALF_UP);
     }

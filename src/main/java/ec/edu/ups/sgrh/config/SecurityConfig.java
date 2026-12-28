@@ -88,6 +88,11 @@ public class SecurityConfig {
                         // Gastos (RF-24).
                         .requestMatchers("/api/v1/gastos", "/api/v1/gastos/**")
                         .hasAnyRole("ADMINISTRADOR", "GERENTE", "CONTADOR")
+                        // Reportes (RF-26, RF-27, RF-28): el Contador solo ve el libro diario.
+                        .requestMatchers("/api/v1/reportes/libro-diario")
+                        .hasAnyRole("ADMINISTRADOR", "GERENTE", "CONTADOR")
+                        .requestMatchers("/api/v1/reportes", "/api/v1/reportes/**")
+                        .hasAnyRole("ADMINISTRADOR", "GERENTE")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

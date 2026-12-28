@@ -1,5 +1,6 @@
 package ec.edu.ups.sgrh.repository;
 
+import ec.edu.ups.sgrh.model.EstadoReserva;
 import ec.edu.ups.sgrh.model.ReservaHabitacion;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -12,6 +13,32 @@ import java.util.List;
 import java.util.UUID;
 
 public interface ReservaHabitacionRepository extends JpaRepository<ReservaHabitacion, UUID> {
+
+    /** Noches ocupadas en una fecha y la suma de sus precios, sin IVA. */
+    interface OcupacionDiaria {
+
+        LocalDate getFecha();
+
+        long getNoches();
+
+        BigDecimal getIngreso();
+    }
+
+    /**
+     * Ocupación por día del rango, ambas fechas incluidas (RF-28); los días sin noches no aparecen. Si
+     * ya hubo check-out, solo cuentan las noches anteriores a su fecha en {@code zona}: así una salida
+     * anticipada no ocupa las noches restantes.
+     */
+    @Query("""
+            select n.fecha as fecha, count(n.precio) as noches, sum(n.precio) as ingreso
+            from NocheReserva n join n.reservaHabitacion rh join rh.reserva r
+            where n.fecha between :desde and :hasta and r.estado in :estados
+                  and (r.checkOut is null or n.fecha < cast(function('timezone', :zona, r.checkOut) as LocalDate))
+            group by n.fecha
+            """)
+    List<OcupacionDiaria> sumarOcupacion(@Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta,
+                                         @Param("estados") Collection<EstadoReserva> estados,
+                                         @Param("zona") String zona);
 
     /** Habitaciones de varias reservas en una sola consulta, con su tipo y sus noches. */
     @Query("""
