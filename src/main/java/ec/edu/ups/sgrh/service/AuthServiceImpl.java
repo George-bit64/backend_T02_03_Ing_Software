@@ -2,6 +2,7 @@ package ec.edu.ups.sgrh.service;
 
 import ec.edu.ups.sgrh.config.JwtConfig;
 import ec.edu.ups.sgrh.exception.AccesoNoAutorizadoException;
+import ec.edu.ups.sgrh.model.Perfil;
 import ec.edu.ups.sgrh.model.Usuario;
 import ec.edu.ups.sgrh.repository.UsuarioRepository;
 import ec.edu.ups.sgrh.request.LoginRequest;
@@ -77,6 +78,12 @@ public class AuthServiceImpl implements AuthService {
             usuarioRepository.save(usuario);
         }
         return emitirToken(usuario);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Perfil> perfilActual(UUID usuarioId) {
+        return usuarioRepository.findById(usuarioId).filter(Usuario::isActivo).map(Usuario::getPerfil);
     }
 
     /**

@@ -8,14 +8,19 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.util.UUID;
 
 /**
  * Usuario interno del sistema (RF-01). {@code claveHash} guarda solo el hash BCrypt (RNF-04)
  * y nunca se incluye en {@link #toString()} ni en las respuestas.
+ * <p>
+ * {@link DynamicUpdate} guarda solo las columnas cambiadas: si no, un inicio de sesión o un desbloqueo
+ * simultáneo reescribiría {@code activo} y {@code perfil} con valores viejos (A-05, A-07).
  */
 @Entity
+@DynamicUpdate
 @Table(name = "usuario")
 public class Usuario {
 

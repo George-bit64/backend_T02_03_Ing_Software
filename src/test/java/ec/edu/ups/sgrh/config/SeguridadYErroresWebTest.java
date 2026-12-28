@@ -2,18 +2,27 @@ package ec.edu.ups.sgrh.config;
 
 import ec.edu.ups.sgrh.exception.GlobalExceptionHandler;
 import ec.edu.ups.sgrh.exception.MensajesError;
+import ec.edu.ups.sgrh.service.AuthService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,6 +30,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -72,6 +86,30 @@ class SeguridadYErroresWebTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
+
+    @MockitoBean
+    private AuthService authService;
+
+    /** Si no se puede consultar al usuario, el fallo es del servidor: no se informa como token inválido. */
+    @Test
+    void baseDeDatosCaidaDevuelve500YNo401() throws Exception {
+        UUID id = UUID.randomUUID();
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
+                JwtClaimsSet.builder().subject(id.toString()).build())).getTokenValue();
+        for (RuntimeException fallo : List.of(new DataAccessResourceFailureException("detalle interno"),
+                new CannotCreateTransactionException("detalle interno"))) {
+            when(authService.perfilActual(id)).thenThrow(fallo);
+            mvc.perform(get("/api/v1/pruebas").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.data").isEmpty())
+                    .andExpect(jsonPath("$.errors[0].codigo").value(500))
+                    .andExpect(jsonPath("$.errors[0].mensaje").value(MensajesError.ERROR_INTERNO));
+            reset(authService);
+        }
+    }
 
     @Test
     void sinAutenticarDevuelve401ConResponseRest() throws Exception {

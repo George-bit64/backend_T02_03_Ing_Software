@@ -81,8 +81,12 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Override
     @Transactional
     public UsuarioResponse actualizar(UUID id, UsuarioActualizarRequest request, UUID actorId) {
+        boolean dejaDeSerAdministrador = request.perfil() != Perfil.ADMINISTRADOR;
+        if (dejaDeSerAdministrador) {
+            bloquearAdministradores();
+        }
         Usuario usuario = buscarModificable(id);
-        if (request.perfil() != Perfil.ADMINISTRADOR) {
+        if (dejaDeSerAdministrador) {
             verificarQueQuedeOtroAdministrador(usuario);
         }
         String cedula = request.cedula().trim();
@@ -110,6 +114,9 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Override
     @Transactional
     public UsuarioResponse cambiarActivo(UUID id, boolean activo, UUID actorId) {
+        if (!activo) {
+            bloquearAdministradores();
+        }
         Usuario usuario = buscarModificable(id);
         if (!activo) {
             verificarQueQuedeOtroAdministrador(usuario);
@@ -143,6 +150,14 @@ public class UsuarioServiceImpl implements UsuarioService {
             throw new ConflictoException("El usuario técnico del sistema no se puede modificar");
         }
         return usuario;
+    }
+
+    /**
+     * Debe llamarse antes de leer al usuario: así, dos administradores que se desactivan entre sí van uno
+     * tras otro, y el segundo ya ve el cambio del primero (A-07).
+     */
+    private void bloquearAdministradores() {
+        usuarioRepository.bloquearActivosPorPerfil(Perfil.ADMINISTRADOR);
     }
 
     /**

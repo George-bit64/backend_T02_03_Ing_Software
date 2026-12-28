@@ -8,13 +8,21 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,6 +61,9 @@ class Modulo2IntegracionTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
 
     @Autowired
     private RegistroBitacoraRepository bitacoraRepository;
@@ -162,7 +174,7 @@ class Modulo2IntegracionTest {
 
         var acciones = bitacoraRepository.findByEntidadAndIdEntidadOrderByFechaHoraAsc("Usuario", u[0]).stream()
                 .map(r -> r.getAccion()).toList();
-        assertEquals(java.util.List.of("CREAR", "BLOQUEAR", "DESBLOQUEAR"), acciones);
+        assertEquals(List.of("CREAR", "BLOQUEAR", "DESBLOQUEAR"), acciones);
         var bloqueo = bitacoraRepository.findByEntidadAndIdEntidadOrderByFechaHoraAsc("Usuario", u[0]).get(1);
         assertEquals("00000000-0000-0000-0000-000000000002", bloqueo.getUsuario().getId().toString());
     }
@@ -192,6 +204,78 @@ class Modulo2IntegracionTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].activo").value(false));
         loginRechazado(u[1], "ClaveGerente2026");
+    }
+
+    // ---------- El token se comprueba contra la base en cada petición (A-05) ----------
+
+    private ResultActions pedir(String ruta, String token) throws Exception {
+        return mvc.perform(get(ruta).header("Authorization", "Bearer " + token));
+    }
+
+    private void activar(String admin, String id, boolean activo) throws Exception {
+        mvc.perform(patch("/api/v1/usuarios/" + id + "/activacion").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"activo\":" + activo + "}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void elTokenDejaDeValerAlDesactivarAlUsuario() throws Exception {
+        String admin = login("admin", CLAVE_ADMIN);
+        String[] u = crearUsuario(admin, "CONTADOR", "ClaveConta2026");
+        String token = login(u[1], "ClaveConta2026");
+        pedir("/api/v1/cuentas-contables", token).andExpect(status().isOk());
+
+        activar(admin, u[0], false);
+        for (String ruta : List.of("/api/v1/cuentas-contables", "/api/v1/usuarios", "/api/v1/no-existe")) {
+            pedir(ruta, token).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.data").isEmpty())
+                    .andExpect(jsonPath("$.errors[0].codigo").value(401))
+                    .andExpect(jsonPath("$.errors[0].mensaje").value("Acceso no autorizado"));
+        }
+        activar(admin, u[0], true);
+        pedir("/api/v1/cuentas-contables", token).andExpect(status().isOk());
+    }
+
+    /** El mismo token pierde los permisos del perfil anterior y gana los del nuevo. */
+    @Test
+    void losPermisosSonLosDelPerfilActual() throws Exception {
+        String admin = login("admin", CLAVE_ADMIN);
+        String[] u = crearUsuario(admin, "CONTADOR", "ClaveConta2026");
+        String token = login(u[1], "ClaveConta2026");
+        pedir("/api/v1/clientes", token).andExpect(status().isForbidden());
+
+        String cedula = JsonPath.read(pedir("/api/v1/usuarios/" + u[0], admin).andReturn().getResponse()
+                .getContentAsString(), "$.data[0].cedula");
+        mvc.perform(put("/api/v1/usuarios/" + u[0]).header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nombres":"Persona","cedula":"%s","correo":"x@hotel.ec","usuario":"%s",
+                                 "perfil":"RECEPCIONISTA"}""".formatted(cedula, u[1])))
+                .andExpect(status().isOk());
+        pedir("/api/v1/cuentas-contables", token).andExpect(status().isForbidden());
+        pedir("/api/v1/clientes", token).andExpect(status().isOk());
+    }
+
+    @Test
+    void elBloqueoPorIntentosNoCierraLaSesionAbierta() throws Exception {
+        String admin = login("admin", CLAVE_ADMIN);
+        String[] u = crearUsuario(admin, "CONTADOR", "ClaveConta2026");
+        String token = login(u[1], "ClaveConta2026");
+        for (int i = 0; i < 5; i++) {
+            loginRechazado(u[1], "claveIncorrecta");
+        }
+        loginRechazado(u[1], "ClaveConta2026");
+        pedir("/api/v1/cuentas-contables", token).andExpect(status().isOk());
+    }
+
+    /** Token bien firmado, pero de un usuario que no está en la base. */
+    @Test
+    void tokenDeUsuarioInexistenteDevuelve401() throws Exception {
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
+                JwtClaimsSet.builder().subject(UUID.randomUUID().toString()).claim("perfil", "ADMINISTRADOR")
+                        .build())).getTokenValue();
+        pedir("/api/v1/usuarios", token).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errors[0].mensaje").value("Acceso no autorizado"));
     }
 
     @Test

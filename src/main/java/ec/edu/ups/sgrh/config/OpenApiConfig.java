@@ -29,7 +29,9 @@ public class OpenApiConfig {
                         .addSecuritySchemes(ESQUEMA_SEGURIDAD, new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
-                                .bearerFormat("JWT")))
+                                .bearerFormat("JWT")
+                                .description("En cada petición se comprueba que el usuario sigue activo (si no, "
+                                        + "401) y se aplica su perfil actual.")))
                 .addSecurityItem(new SecurityRequirement().addList(ESQUEMA_SEGURIDAD));
     }
 }

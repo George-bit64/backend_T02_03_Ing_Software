@@ -20,8 +20,13 @@ final class RespuestaErrorSeguridad {
     }
 
     static void escribir(HttpServletResponse response, JsonMapper jsonMapper, int estado) throws IOException {
+        escribir(response, jsonMapper, estado, MensajesError.ACCESO_NO_AUTORIZADO);
+    }
+
+    static void escribir(HttpServletResponse response, JsonMapper jsonMapper, int estado, String mensaje)
+            throws IOException {
         ResponseRest<Object> cuerpo = new ResponseRest<>();
-        cuerpo.agregarError(new ErrorRest(estado, MensajesError.ACCESO_NO_AUTORIZADO));
+        cuerpo.agregarError(new ErrorRest(estado, mensaje));
         response.setStatus(estado);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
