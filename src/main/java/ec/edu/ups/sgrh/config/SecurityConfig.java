@@ -85,6 +85,9 @@ public class SecurityConfig {
                         // Facturas (RF-19): emitir va por /reservas; aquí se consultan y reenvían.
                         .requestMatchers("/api/v1/facturas", "/api/v1/facturas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
+                        // Gastos (RF-24).
+                        .requestMatchers("/api/v1/gastos", "/api/v1/gastos/**")
+                        .hasAnyRole("ADMINISTRADOR", "GERENTE", "CONTADOR")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

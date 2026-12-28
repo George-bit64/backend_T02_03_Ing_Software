@@ -55,6 +55,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void comprobanteRepetidoIndicaElCampo() {
+        SQLException sql = new SQLException("unique constraint \"uk_gasto_comprobante\"", "23505");
+        ErrorRest e = unicoError(handler.manejarIntegridad(new DataIntegrityViolationException("x", sql)));
+        assertEquals(MensajesError.COMPROBANTE_REPETIDO, e.getMensaje());
+        assertEquals("numeroComprobante", e.getCampo());
+    }
+
+    @Test
     void interbloqueoEsConflicto() {
         var r = handler.manejarBloqueo(new CannotAcquireLockException("detalle interno",
                 new SQLException("deadlock detected", "40P01")));

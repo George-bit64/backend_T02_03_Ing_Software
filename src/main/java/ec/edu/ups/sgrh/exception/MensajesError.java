@@ -19,6 +19,8 @@ public final class MensajesError {
     public static final String METODO_NO_PERMITIDO = "Método HTTP no permitido para este recurso";
     public static final String TIPO_CONTENIDO_NO_SOPORTADO = "Tipo de contenido no soportado";
     public static final String HABITACION_NO_DISPONIBLE = "Habitación no disponible";
+    public static final String COMPROBANTE_REPETIDO =
+            "Ya existe un gasto de ese proveedor con ese número de comprobante";
     public static final String REGISTRO_SUPERPUESTO = "El registro se superpone con otro existente";
     public static final String REGISTRO_EN_CONFLICTO = "El registro entra en conflicto con datos existentes";
 

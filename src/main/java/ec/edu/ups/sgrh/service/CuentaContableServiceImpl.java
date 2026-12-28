@@ -127,8 +127,8 @@ public class CuentaContableServiceImpl implements CuentaContableService {
     }
 
     /**
-     * RF-03: no se elimina una cuenta en uso. GASTO aún no existe: el módulo 10 debe agregar aquí
-     * su comprobación, con un mensaje propio.
+     * RF-03: no se elimina una cuenta en uso. Un gasto siempre tiene su línea de asiento en la misma
+     * cuenta, así que cuenta como movimiento.
      * La garantía final son las claves foráneas hacia cuenta_contable, sin borrado en cascada;
      * su violación se traduce a 409 en GlobalExceptionHandler.
      */

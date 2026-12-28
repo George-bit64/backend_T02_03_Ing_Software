@@ -33,6 +33,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Traduce toda excepción a una respuesta {@link ResponseRest} con el código HTTP de la sección 2
@@ -48,6 +49,8 @@ public class GlobalExceptionHandler {
     static final String SQLSTATE_EXCLUSION = "23P01";
     /** Restricción que impide la sobre-reserva (RF-12, DA-01). */
     static final String RESTRICCION_SIN_SOLAPE = "ex_sin_solape";
+    /** Índice que impide registrar dos veces el comprobante de un proveedor (RF-24). */
+    static final String INDICE_COMPROBANTE = "uk_gasto_comprobante";
 
     // ---------- 400: formato y Bean Validation ----------
 
@@ -159,20 +162,25 @@ public class GlobalExceptionHandler {
 
     /**
      * Violaciones de integridad de PostgreSQL. SQLSTATE 23P01 en {@code ex_sin_solape} es la
-     * garantía contra la sobre-reserva (RF-12) y se informa como "Habitación no disponible".
+     * garantía contra la sobre-reserva (RF-12) y se informa como "Habitación no disponible". Un
+     * choque en {@code uk_gasto_comprobante} es un comprobante registrado a la vez dos veces (RF-24).
      * El nombre de la restricción solo se usa aquí; nunca se devuelve al cliente.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ResponseRest<Object>> manejarIntegridad(DataIntegrityViolationException ex) {
+        String restriccion = Objects.requireNonNullElse(nombreRestriccion(ex), "").toLowerCase();
         String mensaje = MensajesError.REGISTRO_EN_CONFLICTO;
+        String campo = null;
         if (SQLSTATE_EXCLUSION.equals(sqlState(ex))) {
-            String restriccion = nombreRestriccion(ex);
-            mensaje = restriccion != null && restriccion.toLowerCase().contains(RESTRICCION_SIN_SOLAPE)
+            mensaje = restriccion.contains(RESTRICCION_SIN_SOLAPE)
                     ? MensajesError.HABITACION_NO_DISPONIBLE
                     : MensajesError.REGISTRO_SUPERPUESTO;
+        } else if (restriccion.contains(INDICE_COMPROBANTE)) {
+            mensaje = MensajesError.COMPROBANTE_REPETIDO;
+            campo = "numeroComprobante";
         }
         LOG.warn("Violación de integridad de datos (SQLSTATE {})", sqlState(ex));
-        return responder(HttpStatus.CONFLICT, new ErrorRest(409, mensaje));
+        return responder(HttpStatus.CONFLICT, new ErrorRest(409, mensaje, campo));
     }
 
     /**

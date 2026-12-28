@@ -4,6 +4,7 @@ import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.AsientoContable;
 import ec.edu.ups.sgrh.model.CuentaContable;
 import ec.edu.ups.sgrh.model.FormaPago;
+import ec.edu.ups.sgrh.model.Gasto;
 import ec.edu.ups.sgrh.model.Ingreso;
 import ec.edu.ups.sgrh.model.LineaAsiento;
 import ec.edu.ups.sgrh.model.OperacionContable;
@@ -130,5 +131,69 @@ class ContabilidadServiceImplTest {
         assertEquals("formaPago",
                 assertThrows(ReglaNegocioException.class, () -> service.registrarIngreso(pago)).getCampo());
         verifyNoInteractions(ingresos, asientos);
+    }
+
+    // ---------- Gastos ----------
+
+    private static Gasto gasto() {
+        Gasto g = new Gasto();
+        g.setCuenta(cuenta("5.1"));
+        g.setFecha(LocalDate.of(2026, 12, 1));
+        g.setProveedor("Proveedor privado");
+        g.setConcepto("Concepto privado");
+        g.setValor(new BigDecimal("45.50"));
+        g.setNumeroComprobante("FAC-1");
+        g.setFormaPago(FormaPago.EFECTIVO);
+        return g;
+    }
+
+    private void reglasDeGasto(List<ReglaContable> propias, ReglaContable... generales) {
+        when(reglas.findByOperacionAndFormaPago(OperacionContable.GASTO, FormaPago.EFECTIVO)).thenReturn(propias);
+        when(reglas.findByOperacionAndFormaPagoIsNull(OperacionContable.GASTO)).thenReturn(List.of(generales));
+    }
+
+    /** El debe de la regla se ignora, aunque su cuenta ya no se pueda usar. */
+    @Test
+    void elGastoCargaSuCuentaYAbonaLaDelHaberDeLaRegla() {
+        ReglaContable propia = regla("9.9");
+        propia.getCuentaDebe().setActivo(false);
+        reglasDeGasto(List.of(propia), regla("1.1"), regla("1.2"));
+        Gasto gasto = gasto();
+        service.registrarGasto(gasto);
+        ArgumentCaptor<AsientoContable> captor = ArgumentCaptor.forClass(AsientoContable.class);
+        verify(asientos).save(captor.capture());
+        AsientoContable a = captor.getValue();
+        assertSame(gasto, a.getGasto());
+        assertEquals(LocalDate.of(2026, 12, 1), a.getFecha());
+        assertEquals("Gasto con comprobante FAC-1", a.getDetalle());
+        assertEquals(List.of("1 5.1 45.50 0", "2 4.1 0 45.50"), a.getLineas().stream()
+                .map(l -> l.getOrden() + " " + l.getCuenta().getCodigo() + " " + l.getDebe() + " " + l.getHaber())
+                .toList());
+        verifyNoInteractions(ingresos);
+    }
+
+    @Test
+    void elGastoRechazaReglasOCuentasQueNoSePuedenUsar() {
+        deEfectivo(regla("1.1"));
+        reglasDeGasto(List.of());
+        rechazaGasto("formaPago");
+        reglasDeGasto(List.of(), regla("1.1"), regla("1.2"));
+        rechazaGasto("formaPago");
+        reglasDeGasto(List.of(regla("1.1"), regla("1.2")), regla("1.1"));
+        rechazaGasto("formaPago");
+        ReglaContable inactiva = regla("1.1");
+        inactiva.getCuentaHaber().setActivo(false);
+        reglasDeGasto(List.of(inactiva));
+        rechazaGasto("formaPago");
+        ReglaContable misma = regla("1.1");
+        misma.setCuentaHaber(cuenta("5.1"));
+        reglasDeGasto(List.of(misma));
+        rechazaGasto("cuentaCodigo");
+    }
+
+    private void rechazaGasto(String campo) {
+        assertEquals(campo,
+                assertThrows(ReglaNegocioException.class, () -> service.registrarGasto(gasto())).getCampo());
+        verifyNoInteractions(asientos);
     }
 }

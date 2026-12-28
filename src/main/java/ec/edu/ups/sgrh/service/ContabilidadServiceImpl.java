@@ -4,6 +4,7 @@ import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.AsientoContable;
 import ec.edu.ups.sgrh.model.CuentaContable;
 import ec.edu.ups.sgrh.model.FormaPago;
+import ec.edu.ups.sgrh.model.Gasto;
 import ec.edu.ups.sgrh.model.Ingreso;
 import ec.edu.ups.sgrh.model.OperacionContable;
 import ec.edu.ups.sgrh.model.Pago;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -38,7 +40,7 @@ public class ContabilidadServiceImpl implements ContabilidadService {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void registrarIngreso(Pago pago) {
-        ReglaContable regla = buscarReglaDePago(pago.getFormaPago());
+        ReglaContable regla = buscarRegla(OperacionContable.PAGO, pago.getFormaPago());
         verificarCuenta(regla.getCuentaDebe());
         verificarCuenta(regla.getCuentaHaber());
 
@@ -51,28 +53,51 @@ public class ContabilidadServiceImpl implements ContabilidadService {
 
         AsientoContable asiento = new AsientoContable();
         asiento.setIngreso(ingresoRepository.save(ingreso));
-        asiento.setFecha(fecha);
         asiento.setDetalle("Pago de la reserva " + pago.getReserva().getCodigo());
-        asiento.agregarDebe(regla.getCuentaDebe(), pago.getValor());
-        asiento.agregarHaber(regla.getCuentaHaber(), pago.getValor());
+        guardar(asiento, fecha, regla.getCuentaDebe(), regla.getCuentaHaber(), pago.getValor());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registrarGasto(Gasto gasto) {
+        CuentaContable haber = buscarRegla(OperacionContable.GASTO, gasto.getFormaPago()).getCuentaHaber();
+        verificarCuenta(haber);
+        if (haber.getCodigo().equals(gasto.getCuenta().getCodigo())) {
+            throw new ReglaNegocioException("La cuenta del gasto es la misma que la del haber de la regla contable",
+                    "cuentaCodigo");
+        }
+        AsientoContable asiento = new AsientoContable();
+        asiento.setGasto(gasto);
+        // Sin el proveedor ni el concepto: el detalle se ve en el libro diario.
+        asiento.setDetalle("Gasto con comprobante " + gasto.getNumeroComprobante());
+        guardar(asiento, gasto.getFecha(), gasto.getCuenta(), haber, gasto.getValor());
+    }
+
+    /** Dos líneas por el mismo valor: el asiento siempre queda cuadrado. */
+    private void guardar(AsientoContable asiento, LocalDate fecha, CuentaContable debe, CuentaContable haber,
+                         BigDecimal valor) {
+        asiento.setFecha(fecha);
+        asiento.agregarDebe(debe, valor);
+        asiento.agregarHaber(haber, valor);
         asientoContableRepository.save(asiento);
     }
 
     /**
-     * Cada pago usa una sola regla: la de su forma de pago o, si no hay ninguna, la que no depende
+     * Cada pago o gasto usa una sola regla: la de su forma de pago o, si no hay ninguna, la que no depende
      * de la forma de pago. Con varias en el mismo nivel no se puede saber cuál aplicar.
      */
-    private ReglaContable buscarReglaDePago(FormaPago formaPago) {
+    private ReglaContable buscarRegla(OperacionContable operacion, FormaPago formaPago) {
         List<ReglaContable> reglas = reglaContableRepository
-                .findByOperacionAndFormaPago(OperacionContable.PAGO, formaPago);
+                .findByOperacionAndFormaPago(operacion, formaPago);
         if (reglas.isEmpty()) {
-            reglas = reglaContableRepository.findByOperacionAndFormaPagoIsNull(OperacionContable.PAGO);
+            reglas = reglaContableRepository.findByOperacionAndFormaPagoIsNull(operacion);
         }
         if (reglas.isEmpty()) {
-            throw new ReglaNegocioException("No hay una regla contable para pagos con " + formaPago, "formaPago");
+            throw new ReglaNegocioException("No hay una regla contable " + operacion + " para " + formaPago,
+                    "formaPago");
         }
         if (reglas.size() > 1) {
-            throw new ReglaNegocioException("Hay más de una regla contable para pagos con " + formaPago,
+            throw new ReglaNegocioException("Hay más de una regla contable " + operacion + " para " + formaPago,
                     "formaPago");
         }
         return reglas.getFirst();

@@ -21,9 +21,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Asiento contable generado por un ingreso (RF-25). La base de datos verifica, al confirmar la
- * transacción, que esté cuadrado y tenga al menos dos líneas. Su columna gasto_id se agregará aquí
- * con el módulo de gastos.
+ * Asiento contable generado por un ingreso o por un gasto, nunca por ambos (RF-25). La base de datos
+ * verifica, al confirmar la transacción, que esté cuadrado y tenga al menos dos líneas.
  */
 @Entity
 @Table(name = "asiento_contable")
@@ -36,6 +35,10 @@ public class AsientoContable {
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ingreso_id")
     private Ingreso ingreso;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "gasto_id")
+    private Gasto gasto;
 
     /** Lo asigna una secuencia de la base de datos; puede tener saltos. */
     @Generated
@@ -66,6 +69,14 @@ public class AsientoContable {
 
     public void setIngreso(Ingreso ingreso) {
         this.ingreso = ingreso;
+    }
+
+    public Gasto getGasto() {
+        return gasto;
+    }
+
+    public void setGasto(Gasto gasto) {
+        this.gasto = gasto;
     }
 
     public Integer getNumero() {
