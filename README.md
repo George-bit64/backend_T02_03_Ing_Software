@@ -82,13 +82,13 @@ Primero se construyó la base del backend:
 - **Ciclo de la reserva:** modificación, cancelación con penalidad, check-in con registro de huéspedes, check-out y limpieza de habitaciones (RF-14, RF-15, RF-17, RF-18).
 - **Facturación:** emisión de facturas con cálculo de IVA, numeración consecutiva, envío y reintentos (RF-20 y RF-19 en parte). **El SRI es simulado**; ver [Facturación: SRI simulado](#facturación-sri-simulado).
 - **Gastos:** registro y consulta de gastos operativos, cada uno con su asiento contable (RF-24, RF-25).
+- **Reportes:** libro diario, registro de huéspedes y registro de ocupación diario o mensual (RF-26, RF-27, RF-28).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| Reportes: libro diario, huéspedes y ocupación | RF-26, RF-27, RF-28 |
 | No-show, historial, correo, nota de crédito y exportación | RF-16, RF-07, RF-13, RF-22, RF-29 |
 
 ## Cómo ejecutar
@@ -247,6 +247,9 @@ Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimien
 | POST | `/api/v1/gastos` | Registrar un gasto con su asiento contable | ADMINISTRADOR, GERENTE, CONTADOR |
 | GET | `/api/v1/gastos` | Listar gastos (paginado); filtros `desde` y `hasta` | ADMINISTRADOR, GERENTE, CONTADOR |
 | GET | `/api/v1/gastos/{id}` | Consultar gasto | ADMINISTRADOR, GERENTE, CONTADOR |
+| GET | `/api/v1/reportes/libro-diario` | Libro diario de `desde` a `hasta`, con totales de debe y haber | ADMINISTRADOR, GERENTE, CONTADOR |
+| GET | `/api/v1/reportes/huespedes` | Huéspedes con check-in de `desde` a `hasta` | ADMINISTRADOR, GERENTE |
+| GET | `/api/v1/reportes/ocupacion` | Ocupación de `desde` a `hasta`; `agrupacion` es `DIARIA` o `MENSUAL` | ADMINISTRADOR, GERENTE |
 
 Reglas que aplican hoy:
 
@@ -286,4 +289,7 @@ Reglas que aplican hoy:
 - Un gasto exige una cuenta activa, de tipo `GASTO` y de movimiento, y su fecha no puede ser posterior a hoy. No se edita ni se elimina.
 - No se admiten dos gastos con el mismo proveedor y número de comprobante, sin distinguir mayúsculas ni espacios en los extremos, ni siquiera si se registran a la vez: el segundo recibe `409`.
 - Cada gasto genera un asiento cuadrado con su misma fecha, según la regla `GASTO` de su forma de pago o, si no hay, la que no tiene forma de pago. Debe haber exactamente una. Si algo falla, no se guarda nada.
+- Los reportes incluyen las dos fechas del rango, que no puede superar 366 días, y no se paginan: sus totales son los de todo el rango.
+- El registro de huéspedes usa la fecha real de check-in en `America/Guayaquil`. Si el huésped sigue alojado, `salida` es nula y `salidaPrevista` indica la fecha de la reserva.
+- La ocupación cuenta las noches de reservas `EN_CURSO` o `FINALIZADA`, con precios sin IVA (de una `FINALIZADA`, solo las anteriores a la fecha del check-out: tras una salida anticipada, las noches restantes no cuentan ni suman), frente al total actual de habitaciones, sin descontar las que están en mantenimiento. No admite fechas posteriores a hoy.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
