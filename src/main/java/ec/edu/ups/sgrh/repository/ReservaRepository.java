@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,6 +27,17 @@ public interface ReservaRepository extends JpaRepository<Reserva, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Reserva r where r.id = :id")
     Optional<Reserva> buscarConBloqueo(@Param("id") UUID id);
+
+    /**
+     * Reservas en ese estado con llegada anterior a {@code dia}, de la más antigua a la más reciente y con
+     * los parámetros cargados. No las bloquea.
+     */
+    @Query("""
+            select r from Reserva r join fetch r.parametro
+            where r.estado = :estado and r.fechaLlegada < :dia
+            order by r.fechaLlegada, r.id
+            """)
+    List<Reserva> buscarConLlegadaAnterior(@Param("estado") EstadoReserva estado, @Param("dia") LocalDate dia);
 
     /** Reservas cuya estadía toca el rango, ambas fechas incluidas; {@code estado} nulo no filtra. */
     @Query(value = """

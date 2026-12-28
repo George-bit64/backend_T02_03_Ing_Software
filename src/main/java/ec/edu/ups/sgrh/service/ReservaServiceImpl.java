@@ -14,6 +14,7 @@ import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.ReservaHabitacion;
 import ec.edu.ups.sgrh.model.Tarifa;
+import ec.edu.ups.sgrh.model.Usuario;
 import ec.edu.ups.sgrh.repository.CancelacionRepository;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
@@ -32,12 +33,16 @@ import ec.edu.ups.sgrh.response.CancelacionResponse;
 import ec.edu.ups.sgrh.response.NochePrecioResponse;
 import ec.edu.ups.sgrh.response.ReservaHabitacionResponse;
 import ec.edu.ups.sgrh.response.ReservaResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
@@ -61,6 +66,7 @@ import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
 public class ReservaServiceImpl implements ReservaService {
 
     static final String ENTIDAD = "Reserva";
+    private static final Logger LOG = LoggerFactory.getLogger(ReservaServiceImpl.class);
     private static final String CAMPO_HABITACIONES = "habitacionIds";
     private static final String PREFIJO_CODIGO = "RES-";
     /** Sin 0, O, 1, I ni L, que se confunden al dictarlos. */
@@ -82,6 +88,7 @@ public class ReservaServiceImpl implements ReservaService {
     private final PagoService pagoService;
     private final CancelacionRepository cancelacionRepository;
     private final RegistroBitacoraService bitacora;
+    private final TransactionTemplate transaccion;
     private final Clock clock;
     private final SecureRandom aleatorio = new SecureRandom();
 
@@ -95,7 +102,8 @@ public class ReservaServiceImpl implements ReservaService {
                               ParametroHotelRepository parametroHotelRepository,
                               PagoRepository pagoRepository, PagoService pagoService,
                               CancelacionRepository cancelacionRepository,
-                              RegistroBitacoraService bitacora, Clock clock) {
+                              RegistroBitacoraService bitacora, PlatformTransactionManager transacciones,
+                              Clock clock) {
         this.reservaRepository = reservaRepository;
         this.reservaHabitacionRepository = reservaHabitacionRepository;
         this.habitacionRepository = habitacionRepository;
@@ -108,6 +116,7 @@ public class ReservaServiceImpl implements ReservaService {
         this.pagoService = pagoService;
         this.cancelacionRepository = cancelacionRepository;
         this.bitacora = bitacora;
+        this.transaccion = new TransactionTemplate(transacciones);
         this.clock = clock;
     }
 
@@ -269,12 +278,51 @@ public class ReservaServiceImpl implements ReservaService {
         cancelacion.setValorPenalidad(CalculadoraEstadia.porcentaje(pagado, porcentaje));
         cancelacionRepository.save(cancelacion);
 
-        reserva.setEstado(EstadoReserva.CANCELADA);
-        reserva.getHabitaciones().forEach(rh -> rh.setActiva(false));
+        cerrarYLiberar(reserva, EstadoReserva.CANCELADA);
         bitacora.registrar(actorId, sinPenalidad ? AccionBitacora.CANCELAR_SIN_PENALIDAD : AccionBitacora.CANCELAR,
                 ENTIDAD, id.toString());
         return new CancelacionResponse(id, reserva.getCodigo(), reserva.getEstado().name(), actorId, ahora,
                 cancelacion.getMotivo(), pagado, cancelacion.getValorPenalidad());
+    }
+
+    @Override
+    public void marcarNoShow() {
+        OffsetDateTime ahora = OffsetDateTime.now(clock);
+        for (Reserva vencida : reservaRepository.buscarConLlegadaAnterior(EstadoReserva.CONFIRMADA,
+                LocalDate.now(clock))) {
+            if (!plazoVencido(vencida, ahora)) {
+                continue;
+            }
+            try {
+                transaccion.executeWithoutResult(estado -> marcarNoShow(vencida.getId()));
+            } catch (RuntimeException ex) {
+                // Sigue CONFIRMADA y se reintenta en la próxima ejecución.
+                LOG.warn("No se marcó el No-show de la reserva {}: {}", vencida.getId(),
+                        ex.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /** Ya bloqueada, comprueba de nuevo: pudo tener un check-in, una cancelación o un cambio de fechas. */
+    private void marcarNoShow(UUID id) {
+        Reserva reserva = reservaRepository.buscarConBloqueo(id).orElseThrow(ReservaServiceImpl::inexistente);
+        if (reserva.getEstado() != EstadoReserva.CONFIRMADA || !plazoVencido(reserva, OffsetDateTime.now(clock))) {
+            return;
+        }
+        habitacionRepository.bloquearEnOrden(reservaHabitacionRepository.buscarHabitacionIds(id));
+        cerrarYLiberar(reserva, EstadoReserva.NO_SHOW);
+        bitacora.registrar(Usuario.ID_SISTEMA, AccionBitacora.NO_SHOW, ENTIDAD, id.toString());
+    }
+
+    /** En la hora exacta del límite todavía se admite el check-in (RF-17). */
+    private static boolean plazoVencido(Reserva reserva, OffsetDateTime ahora) {
+        return ahora.isAfter(CalculadoraEstadia.limiteCheckIn(reserva));
+    }
+
+    /** Cierra una reserva no iniciada y libera sus fechas (P-06). No toca el estado físico de la habitación. */
+    private static void cerrarYLiberar(Reserva reserva, EstadoReserva destino) {
+        reserva.setEstado(destino);
+        reserva.getHabitaciones().forEach(rh -> rh.setActiva(false));
     }
 
     /** Faltan menos de {@code horasSinPenalidad} para el check-in; con las horas justas no hay penalidad. */

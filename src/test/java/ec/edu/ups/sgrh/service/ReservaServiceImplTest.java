@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -106,7 +107,7 @@ class ReservaServiceImplTest {
         ClienteRepository clientes = mock(ClienteRepository.class);
         service = new ReservaServiceImpl(repo, asignadas, habitaciones, mock(TipoHabitacionRepository.class), tarifas,
                 clientes, mock(UsuarioRepository.class), parametros, pagos, pagoService, cancelaciones, bitacora,
-                RELOJ);
+                mock(PlatformTransactionManager.class), RELOJ);
 
         Cliente cliente = new Cliente();
         cliente.setId(clienteId);
@@ -418,5 +419,36 @@ class ReservaServiceImplTest {
         verifyNoInteractions(bitacora, cancelaciones);
         assertThrows(RecursoNoEncontradoException.class,
                 () -> service.modificar(UUID.randomUUID(), cambio(1), actor));
+    }
+
+    /** Entre la búsqueda y el bloqueo, otra transacción cambió la reserva. */
+    @Test
+    void elNoShowVuelveAComprobarEstadoYPlazoConLaReservaBloqueada() {
+        parametro.setHoraCheckOut(LocalTime.of(12, 0));
+        Reserva vencida = confirmada(HOY.minusDays(1));
+        Reserva movida = confirmada(HOY.plusDays(1));
+        Reserva iniciada = confirmada(HOY.minusDays(1));
+        iniciada.setEstado(EstadoReserva.EN_CURSO);
+        when(repo.buscarConLlegadaAnterior(EstadoReserva.CONFIRMADA, HOY)).thenReturn(List.of(vencida));
+        for (Reserva actual : List.of(movida, iniciada)) {
+            EstadoReserva antes = actual.getEstado();
+            when(repo.buscarConBloqueo(vencida.getId())).thenReturn(Optional.of(actual));
+            service.marcarNoShow();
+            assertEquals(antes, actual.getEstado());
+        }
+        verifyNoInteractions(bitacora);
+        when(repo.buscarConBloqueo(vencida.getId())).thenReturn(Optional.of(vencida));
+        service.marcarNoShow();
+        assertEquals(EstadoReserva.NO_SHOW, vencida.getEstado());
+    }
+
+    private Reserva confirmada(LocalDate llegada) {
+        Reserva r = new Reserva();
+        r.setId(UUID.randomUUID());
+        r.setParametro(parametro);
+        r.setEstado(EstadoReserva.CONFIRMADA);
+        r.setFechaLlegada(llegada);
+        r.setFechaSalida(llegada.plusDays(1));
+        return r;
     }
 }

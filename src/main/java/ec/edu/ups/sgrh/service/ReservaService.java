@@ -16,6 +16,9 @@ import java.util.UUID;
  */
 public interface ReservaService {
 
+    /** Cada cuánto se buscan reservas sin check-in (RF-16). */
+    int MINUTOS_ENTRE_REVISIONES_NO_SHOW = 5;
+
     /**
      * Crea la reserva con los parámetros vigentes y, si se indica, registra su anticipo en la misma
      * transacción. Queda PENDIENTE, o CONFIRMADA si el anticipo alcanza el mínimo (RN-04).
@@ -33,6 +36,13 @@ public interface ReservaService {
      * habitaciones (RF-15). El permiso para {@code sinPenalidad} lo verifica quien llama.
      */
     CancelacionResponse cancelar(UUID id, CancelacionRequest request, UUID actorId);
+
+    /**
+     * Único paso a NO_SHOW (RF-16): marca todas las reservas CONFIRMADA cuyo plazo de check-in ya terminó,
+     * sin importar cuándo, y libera sus habitaciones. Cada una va en su transacción, así que una que falle
+     * no detiene a las demás. No genera penalidad, devolución ni asiento.
+     */
+    void marcarNoShow();
 
     ReservaResponse obtener(UUID id);
 

@@ -373,6 +373,7 @@ class Modulo9IntegracionTest {
     @Test
     void laTareaQuedaProgramadaCadaDiezMinutos(@Autowired ScheduledTaskHolder tareas) {
         assertEquals(List.of(Duration.ofMinutes(10)), tareas.getScheduledTasks().stream()
+                .filter(t -> t.getTask().toString().endsWith("TareasProgramadas.reintentarFacturas"))
                 .map(t -> ((FixedRateTask) t.getTask()).getIntervalDuration()).toList());
     }
 

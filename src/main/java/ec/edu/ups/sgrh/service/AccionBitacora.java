@@ -17,6 +17,8 @@ public final class AccionBitacora {
     public static final String CANCELAR = "CANCELAR";
     /** Cancelación con la penalidad condonada por el Gerente o el Administrador (P-14). */
     public static final String CANCELAR_SIN_PENALIDAD = "CANCELAR_SIN_PENALIDAD";
+    /** Sin check-in dentro del plazo (RF-16); lo firma el usuario sistema (P-10). */
+    public static final String NO_SHOW = "NO_SHOW";
     public static final String CHECK_IN = "CHECK_IN";
     public static final String CHECK_OUT = "CHECK_OUT";
     public static final String TERMINAR_LIMPIEZA = "TERMINAR_LIMPIEZA";
