@@ -42,3 +42,6 @@ sgrh:
   jwt:
     secreto: ${SGRH_JWT_SECRET:}
     expiracion: 8h
+  sri:
+    # SRI simulado (P-09): AUTORIZA, RECHAZA o NO_RESPONDE.
+    simulado: ${SGRH_SRI_SIMULADO:AUTORIZA}

@@ -20,6 +20,13 @@ public final class AccionBitacora {
     public static final String CHECK_IN = "CHECK_IN";
     public static final String CHECK_OUT = "CHECK_OUT";
     public static final String TERMINAR_LIMPIEZA = "TERMINAR_LIMPIEZA";
+    /** Resultados del envío de una factura al SRI (RF-19). */
+    public static final String AUTORIZAR = "AUTORIZAR";
+    public static final String RECHAZAR = "RECHAZAR";
+    public static final String DEJAR_PENDIENTE_ENVIO = "DEJAR_PENDIENTE_ENVIO";
+    /** 24 horas sin respuesta del SRI. */
+    public static final String AGOTAR_ENVIO = "AGOTAR_ENVIO";
+    public static final String REENVIAR = "REENVIAR";
     public static final String DESBLOQUEAR = "DESBLOQUEAR";
     /** Bloqueo automático tras 5 intentos fallidos; lo firma el usuario sistema (P-10). */
     public static final String BLOQUEAR = "BLOQUEAR";

@@ -72,7 +72,7 @@ public class SecurityConfig {
                                 "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
                                 "/api/v1/tarifas", "/api/v1/tarifas/**")
                         .hasRole("ADMINISTRADOR")
-                        // Disponibilidad, reservas y pagos (RF-10, RF-11, RF-21): el Contador solo consulta.
+                        // Disponibilidad, reservas, pagos y facturas (RF-10, RF-11, RF-19, RF-21): el Contador solo consulta.
                         .requestMatchers(HttpMethod.GET, "/api/v1/reservas", "/api/v1/reservas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
                         // El Gerente no consulta reservas, pero sí cancela y cierra la salida (RF-15, RF-18).
@@ -82,6 +82,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/reservas", "/api/v1/reservas/**",
                                 "/api/v1/disponibilidad", "/api/v1/disponibilidad/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
+                        // Facturas (RF-19): emitir va por /reservas; aquí se consultan y reenvían.
+                        .requestMatchers("/api/v1/facturas", "/api/v1/facturas/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
