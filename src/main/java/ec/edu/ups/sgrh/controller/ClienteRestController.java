@@ -2,8 +2,10 @@ package ec.edu.ups.sgrh.controller;
 
 import ec.edu.ups.sgrh.request.ClienteRequest;
 import ec.edu.ups.sgrh.response.ClienteResponseRest;
+import ec.edu.ups.sgrh.response.HistorialClienteResponseRest;
 import ec.edu.ups.sgrh.response.ResponseRest;
 import ec.edu.ups.sgrh.service.ClienteService;
+import ec.edu.ups.sgrh.service.HistorialClienteService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -34,7 +36,8 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/clientes")
 @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'RECEPCIONISTA')")
-@Tag(name = "Clientes", description = "Registro, búsqueda y edición; Administrador y Recepcionista (RF-05, RF-06, RF-08)")
+@Tag(name = "Clientes", description = "Registro, búsqueda y edición; Administrador y Recepcionista. "
+        + "Historial, también Gerente (RF-05 a RF-08)")
 @ApiResponses({
         @ApiResponse(responseCode = "401", description = "Acceso no autorizado: sin token o token inválido",
                 content = @Content(schema = @Schema(implementation = ResponseRest.class))),
@@ -46,9 +49,11 @@ import java.util.UUID;
 public class ClienteRestController {
 
     private final ClienteService clienteService;
+    private final HistorialClienteService historialClienteService;
 
-    public ClienteRestController(ClienteService clienteService) {
+    public ClienteRestController(ClienteService clienteService, HistorialClienteService historialClienteService) {
         this.clienteService = clienteService;
+        this.historialClienteService = historialClienteService;
     }
 
     @PostMapping
@@ -124,5 +129,30 @@ public class ClienteRestController {
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(RespuestasRest.con(ClienteResponseRest::new,
                 clienteService.actualizar(id, request, RespuestasRest.idUsuario(jwt))));
+    }
+
+    @GetMapping("/{id}/historial")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'GERENTE', 'RECEPCIONISTA')")
+    @Operation(summary = "Consultar historial de reservas",
+            description = "Administrador, Gerente y Recepcionista. Todas las reservas del cliente, en cualquier estado, "
+                    + "paginadas (page y size) y de la llegada más reciente a la más antigua. El valor facturado es el "
+                    + "total de la factura AUTORIZADA de cada reserva, a nombre de quien sea. Los totales son los de "
+                    + "todo el historial.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Historial del cliente, en un solo elemento de data",
+                    content = @Content(schema = @Schema(implementation = HistorialClienteResponseRest.class))),
+            @ApiResponse(responseCode = "400", description = "Id con formato inválido",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "403",
+                    description = "Acceso no autorizado: el perfil no es Administrador, Gerente ni Recepcionista",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "404", description = "El cliente no existe",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class)))
+    })
+    public ResponseEntity<HistorialClienteResponseRest> historial(
+            @PathVariable UUID id,
+            @ParameterObject @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(RespuestasRest.con(HistorialClienteResponseRest::new,
+                historialClienteService.obtener(id, pageable)));
     }
 }

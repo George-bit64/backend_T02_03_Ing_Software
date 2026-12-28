@@ -40,6 +40,23 @@ public interface ReservaHabitacionRepository extends JpaRepository<ReservaHabita
                                          @Param("estados") Collection<EstadoReserva> estados,
                                          @Param("zona") String zona);
 
+    /** Número de una habitación de la reserva. */
+    interface NumeroAsignado {
+
+        UUID getReservaId();
+
+        String getNumero();
+    }
+
+    /** Números de habitación de varias reservas en una sola consulta, en orden. */
+    @Query("""
+            select rh.reserva.id as reservaId, h.numero as numero
+            from ReservaHabitacion rh join rh.habitacion h
+            where rh.reserva.id in :reservaIds
+            order by h.numero
+            """)
+    List<NumeroAsignado> buscarNumeros(@Param("reservaIds") Collection<UUID> reservaIds);
+
     /** Habitaciones de varias reservas en una sola consulta, con su tipo y sus noches. */
     @Query("""
             select rh from ReservaHabitacion rh

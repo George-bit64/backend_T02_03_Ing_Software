@@ -57,6 +57,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/cuentas-contables", "/api/v1/cuentas-contables/**",
                                 "/api/v1/reglas-contables", "/api/v1/reglas-contables/**")
                         .hasAnyRole("ADMINISTRADOR", "CONTADOR")
+                        // Historial del cliente (RF-07): única ruta de clientes para el Gerente.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/clientes/*/historial")
+                        .hasAnyRole("ADMINISTRADOR", "GERENTE", "RECEPCIONISTA")
                         // Clientes y solicitudes de datos: Administrador y Recepcionista (SRS 2.7, RF-05, RF-08).
                         .requestMatchers("/api/v1/clientes", "/api/v1/clientes/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
