@@ -22,12 +22,14 @@ public final class AccionBitacora {
     public static final String CHECK_IN = "CHECK_IN";
     public static final String CHECK_OUT = "CHECK_OUT";
     public static final String TERMINAR_LIMPIEZA = "TERMINAR_LIMPIEZA";
-    /** Resultados del envío de una factura al SRI (RF-19). */
+    /** Resultados del envío de una factura o nota de crédito al SRI (RF-19, RF-22). */
     public static final String AUTORIZAR = "AUTORIZAR";
     public static final String RECHAZAR = "RECHAZAR";
     public static final String DEJAR_PENDIENTE_ENVIO = "DEJAR_PENDIENTE_ENVIO";
     /** Se agotaron los intentos de envío de una factura (24 horas) o de un correo (60 intentos). */
     public static final String AGOTAR_ENVIO = "AGOTAR_ENVIO";
+    /** El SRI autorizó la nota de crédito de una factura (RF-22). */
+    public static final String ANULAR = "ANULAR";
     public static final String REENVIAR = "REENVIAR";
     /** El servidor de correo aceptó una confirmación (RF-13). */
     public static final String ENVIAR = "ENVIAR";

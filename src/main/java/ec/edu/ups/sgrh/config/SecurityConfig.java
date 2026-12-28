@@ -89,6 +89,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/reservas", "/api/v1/reservas/**",
                                 "/api/v1/disponibilidad", "/api/v1/disponibilidad/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
+                        // Notas de crédito (RF-22): el Recepcionista solo las consulta.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/facturas/*/nota-credito",
+                                "/api/v1/facturas/*/nota-credito/**")
+                        .hasAnyRole("ADMINISTRADOR", "CONTADOR")
                         // Facturas (RF-19): emitir va por /reservas; aquí se consultan y reenvían.
                         .requestMatchers("/api/v1/facturas", "/api/v1/facturas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
