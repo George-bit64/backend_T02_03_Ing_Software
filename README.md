@@ -80,12 +80,13 @@ Primero se construyó la base del backend:
 - **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12).
 - **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
 - **Ciclo de la reserva:** modificación, cancelación con penalidad, check-in con registro de huéspedes, check-out y limpieza de habitaciones (RF-14, RF-15, RF-17, RF-18).
+- **Facturación:** emisión de facturas con cálculo de IVA, numeración consecutiva, envío y reintentos (RF-20 y RF-19 en parte). **El SRI es simulado**; ver [Facturación: SRI simulado](#facturación-sri-simulado).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Facturación electrónica | RF-19, RF-20 |
+| Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
 | Gastos con su asiento contable | RF-24, RF-25 |
 | Reportes: libro diario, huéspedes y ocupación | RF-26, RF-27, RF-28 |
 | No-show, historial, correo, nota de crédito y exportación | RF-16, RF-07, RF-13, RF-22, RF-29 |
@@ -132,6 +133,18 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 ./mvnw spring-boot:run   # inicia la API en http://localhost:8080
 ./mvnw test              # pruebas; las de integración necesitan Docker en ejecución
 ```
+
+## Facturación: SRI simulado
+
+La aplicación **no se conecta al SRI**. El XML, su firma y el número de autorización (`SIMULADO-...`) son simulados, así lo indican, y **las facturas no tienen validez tributaria**. Por eso RF-19 se cumple solo en parte: su criterio de aceptación exige la autorización en el ambiente de pruebas del SRI y el RIDE impreso y enviado por correo.
+
+La variable opcional `SGRH_SRI_SIMULADO` elige la respuesta del simulador; se lee al arrancar:
+
+| Valor | Resultado de la factura |
+|---|---|
+| `AUTORIZA` (por defecto) | `AUTORIZADA`, con su número |
+| `RECHAZA` | `RECHAZADA`, con el motivo en la respuesta |
+| `NO_RESPONDE` | `PENDIENTE_ENVIO`; se reintenta cada 10 minutos y, tras 144 intentos (24 horas), pasa a `ERROR_ENVIO` |
 
 ## Antes de cobrar: reglas contables
 
@@ -220,6 +233,10 @@ Las cuentas son de ejemplo: ambas deben existir, estar activas y ser de movimien
 | POST | `/api/v1/reservas/{id}/check-out` | Registrar la salida; `autorizarSaldo` solo para ADMINISTRADOR y GERENTE | ADMINISTRADOR, GERENTE, RECEPCIONISTA |
 | POST | `/api/v1/reservas/{id}/pagos` | Registrar un pago; devuelve el saldo actualizado | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/reservas/{id}/pagos` | Listar los pagos de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| POST | `/api/v1/reservas/{id}/facturas` | Emitir la factura y enviarla al SRI simulado; `clienteId` o `consumidorFinal` opcionales | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/reservas/{id}/facturas` | Listar las facturas de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| GET | `/api/v1/facturas/{id}` | Consultar factura | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| POST | `/api/v1/facturas/{id}/reenvio` | Reenviar una factura en `ERROR_ENVIO` | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 
 Reglas que aplican hoy:
 
@@ -250,4 +267,9 @@ Reglas que aplican hoy:
 - Una cancelación con menos horas de anticipación que las permitidas genera una penalidad sobre lo pagado, según los parámetros de la reserva. No hay devoluciones.
 - El check-in se hace en la fecha de llegada, con la reserva `CONFIRMADA`, las habitaciones `DISPONIBLE` y exactamente un huésped titular.
 - El check-out exige saldo cero, o la autorización de un Gerente o Administrador. Un saldo autorizado ya no se puede cobrar después.
+- Solo se factura una reserva `FINALIZADA`, y cada una tiene como máximo una factura vigente. Tras un rechazo se puede emitir otra, con un número nuevo.
+- La factura sale a nombre del cliente de la reserva, de otro cliente o de consumidor final; en este último caso, el total no puede superar el máximo de los parámetros de la reserva.
+- Los números de factura son consecutivos y sin saltos, también con emisiones simultáneas.
+- La factura se guarda antes de enviarla: la respuesta es `201` aunque el SRI no responda o la rechace, y el campo `estado` indica el resultado.
+- Una factura `AUTORIZADA` no se puede editar ni eliminar, ni siquiera desde la base de datos.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
