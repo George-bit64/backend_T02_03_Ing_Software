@@ -84,6 +84,7 @@ Primero se construyó la base del backend:
 - **No-show:** marca automática de las reservas confirmadas sin check-in y liberación de sus habitaciones (RF-16).
 - **Correo de confirmación:** envío automático al cliente cuando su reserva se confirma, con reintentos y reenvío manual (RF-13); ver [Correo de confirmación](#correo-de-confirmación).
 - **Facturación:** emisión de facturas con cálculo de IVA, numeración consecutiva, envío y reintentos (RF-20 y RF-19 en parte). **El SRI es simulado**; ver [Facturación: SRI simulado](#facturación-sri-simulado).
+- **Anulación de facturas:** mediante una nota de crédito autorizada por el SRI simulado (RF-22); ver [Anular una factura](#anular-una-factura).
 - **Gastos:** registro y consulta de gastos operativos, cada uno con su asiento contable (RF-24, RF-25).
 - **Reportes:** libro diario, registro de huéspedes y registro de ocupación diario o mensual (RF-26, RF-27, RF-28).
 
@@ -92,7 +93,7 @@ Primero se construyó la base del backend:
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| Nota de crédito y exportación | RF-22, RF-29 |
+| Exportación de reportes | RF-29 |
 
 ## Cómo ejecutar
 
@@ -148,6 +149,29 @@ La variable opcional `SGRH_SRI_SIMULADO` elige la respuesta del simulador; se le
 | `AUTORIZA` (por defecto) | `AUTORIZADA`, con su número |
 | `RECHAZA` | `RECHAZADA`, con el motivo en la respuesta |
 | `NO_RESPONDE` | `PENDIENTE_ENVIO`; se reintenta cada 10 minutos y, tras 144 intentos (24 horas), pasa a `ERROR_ENVIO` |
+
+### Anular una factura
+
+Una factura `AUTORIZADA` no se edita ni se elimina: solo se anula con una nota de crédito por su valor total.
+
+```json
+POST /api/v1/facturas/{id}/nota-credito
+{ "motivo": "Error en los datos del comprador" }
+```
+
+La nota se guarda y se envía al SRI simulado, que responde según `SGRH_SRI_SIMULADO`:
+
+| Estado de la nota | Factura | Siguiente paso |
+|---|---|---|
+| `AUTORIZADA` | `ANULADA` | Se puede emitir otra factura para la reserva, con el número siguiente |
+| `RECHAZADA` | Sigue `AUTORIZADA` | Reenviar con `POST /api/v1/facturas/{id}/nota-credito/reenvio` |
+| `PENDIENTE_ENVIO` (sin respuesta) | Sigue `AUTORIZADA` | Reenviar de la misma forma |
+
+Limitaciones conocidas:
+
+- **La anulación no tiene efecto contable.** No genera asiento ni devolución, y no cambia los pagos: el ingreso ya registrado no se revierte y sigue en el libro diario.
+- No hay reintentos automáticos: si el SRI no responde, hay que reenviar la nota a mano.
+- La nota no tiene número propio ni guarda su XML, porque el modelo de datos no los incluye.
 
 ## Correo de confirmación
 
@@ -288,6 +312,9 @@ Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimien
 | GET | `/api/v1/reservas/{id}/facturas` | Listar las facturas de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | GET | `/api/v1/facturas/{id}` | Consultar factura | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | POST | `/api/v1/facturas/{id}/reenvio` | Reenviar una factura en `ERROR_ENVIO` | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| POST | `/api/v1/facturas/{id}/nota-credito` | Anular una factura `AUTORIZADA`; `motivo` obligatorio | ADMINISTRADOR, CONTADOR |
+| GET | `/api/v1/facturas/{id}/nota-credito` | Consultar la nota de crédito de la factura | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| POST | `/api/v1/facturas/{id}/nota-credito/reenvio` | Reenviar una nota `RECHAZADA` o `PENDIENTE_ENVIO` | ADMINISTRADOR, CONTADOR |
 | POST | `/api/v1/gastos` | Registrar un gasto con su asiento contable | ADMINISTRADOR, GERENTE, CONTADOR |
 | GET | `/api/v1/gastos` | Listar gastos (paginado); filtros `desde` y `hasta` | ADMINISTRADOR, GERENTE, CONTADOR |
 | GET | `/api/v1/gastos/{id}` | Consultar gasto | ADMINISTRADOR, GERENTE, CONTADOR |
@@ -333,7 +360,8 @@ Reglas que aplican hoy:
 - La factura sale a nombre del cliente de la reserva, de otro cliente o de consumidor final; en este último caso, el total no puede superar el máximo de los parámetros de la reserva.
 - Los números de factura son consecutivos y sin saltos, también con emisiones simultáneas.
 - La factura se guarda antes de enviarla: la respuesta es `201` aunque el SRI no responda o la rechace, y el campo `estado` indica el resultado.
-- Una factura `AUTORIZADA` no se puede editar ni eliminar, ni siquiera desde la base de datos.
+- Una factura `AUTORIZADA` no se puede editar ni eliminar, ni siquiera desde la base de datos. Solo pasa a `ANULADA` cuando el SRI autoriza su nota de crédito, que es única.
+- El historial del cliente no cuenta las facturas `ANULADA`.
 - Un gasto exige una cuenta activa, de tipo `GASTO` y de movimiento, y su fecha no puede ser posterior a hoy. No se edita ni se elimina.
 - No se admiten dos gastos con el mismo proveedor y número de comprobante, sin distinguir mayúsculas ni espacios en los extremos, ni siquiera si se registran a la vez: el segundo recibe `409`.
 - Cada gasto genera un asiento cuadrado con su misma fecha, según la regla `GASTO` de su forma de pago o, si no hay, la que no tiene forma de pago. Debe haber exactamente una. Si algo falla, no se guarda nada.
