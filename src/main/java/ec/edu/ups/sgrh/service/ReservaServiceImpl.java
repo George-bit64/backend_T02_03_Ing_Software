@@ -290,7 +290,7 @@ public class ReservaServiceImpl implements ReservaService {
         OffsetDateTime ahora = OffsetDateTime.now(clock);
         for (Reserva vencida : reservaRepository.buscarConLlegadaAnterior(EstadoReserva.CONFIRMADA,
                 LocalDate.now(clock))) {
-            if (!plazoVencido(vencida, ahora)) {
+            if (!CalculadoraEstadia.plazoCheckInVencido(vencida, ahora)) {
                 continue;
             }
             try {
@@ -306,17 +306,13 @@ public class ReservaServiceImpl implements ReservaService {
     /** Ya bloqueada, comprueba de nuevo: pudo tener un check-in, una cancelación o un cambio de fechas. */
     private void marcarNoShow(UUID id) {
         Reserva reserva = reservaRepository.buscarConBloqueo(id).orElseThrow(ReservaServiceImpl::inexistente);
-        if (reserva.getEstado() != EstadoReserva.CONFIRMADA || !plazoVencido(reserva, OffsetDateTime.now(clock))) {
+        if (reserva.getEstado() != EstadoReserva.CONFIRMADA
+                || !CalculadoraEstadia.plazoCheckInVencido(reserva, OffsetDateTime.now(clock))) {
             return;
         }
         habitacionRepository.bloquearEnOrden(reservaHabitacionRepository.buscarHabitacionIds(id));
         cerrarYLiberar(reserva, EstadoReserva.NO_SHOW);
         bitacora.registrar(Usuario.ID_SISTEMA, AccionBitacora.NO_SHOW, ENTIDAD, id.toString());
-    }
-
-    /** En la hora exacta del límite todavía se admite el check-in (RF-17). */
-    private static boolean plazoVencido(Reserva reserva, OffsetDateTime ahora) {
-        return ahora.isAfter(CalculadoraEstadia.limiteCheckIn(reserva));
     }
 
     /** Cierra una reserva no iniciada y libera sus fechas (P-06). No toca el estado físico de la habitación. */

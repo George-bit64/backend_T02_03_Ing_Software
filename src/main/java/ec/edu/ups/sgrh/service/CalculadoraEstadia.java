@@ -75,6 +75,11 @@ final class CalculadoraEstadia {
                 .atZone(ZONA_HOTEL).toOffsetDateTime();
     }
 
+    /** En la hora exacta del límite todavía no ha vencido (RF-16, RF-17, RF-21). */
+    static boolean plazoCheckInVencido(Reserva reserva, OffsetDateTime ahora) {
+        return ahora.isAfter(limiteCheckIn(reserva));
+    }
+
     /** Indica si todas las noches de la estadía tienen precio. */
     static boolean estaCompleta(SortedMap<LocalDate, BigDecimal> precios, LocalDate salida) {
         return !precios.isEmpty() && precios.lastKey().plusDays(1).equals(salida);

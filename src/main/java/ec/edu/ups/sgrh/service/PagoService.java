@@ -14,7 +14,8 @@ public interface PagoService {
 
     /**
      * Registra el pago con su ingreso y su asiento, todo o nada, y confirma la reserva si los pagos
-     * alcanzan el anticipo (RN-04). Se une a la transacción en curso si la hay.
+     * alcanzan el anticipo (RN-04). Una PENDIENTE o CONFIRMADA con el plazo de check-in vencido no
+     * admite pagos. Se une a la transacción en curso si la hay.
      */
     PagoResponse registrar(UUID reservaId, PagoRequest request, UUID actorId);
 

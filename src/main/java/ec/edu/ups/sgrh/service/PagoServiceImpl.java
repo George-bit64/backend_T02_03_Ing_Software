@@ -63,6 +63,8 @@ public class PagoServiceImpl implements PagoService {
         if (!ESTADOS_QUE_ADMITEN_PAGOS.contains(reserva.getEstado())) {
             throw new ConflictoException("La reserva está " + reserva.getEstado() + " y no admite pagos");
         }
+        OffsetDateTime ahora = OffsetDateTime.now(clock);
+        verificarPlazo(reserva, ahora);
         if (request.valor().signum() <= 0) {
             throw new ReglaNegocioException("El valor debe ser mayor que cero", "valor");
         }
@@ -78,7 +80,7 @@ public class PagoServiceImpl implements PagoService {
         pago.setUsuario(usuarioRepository.getReferenceById(actorId));
         pago.setFormaPago(request.formaPago());
         pago.setValor(request.valor().setScale(2));
-        pago.setFecha(OffsetDateTime.now(clock));
+        pago.setFecha(ahora);
         pago.setReferencia(request.referencia() == null ? "" : request.referencia().strip());
         Pago guardado = pagoRepository.save(pago);
         contabilidad.registrarIngreso(guardado);
@@ -96,6 +98,17 @@ public class PagoServiceImpl implements PagoService {
         BigDecimal saldo = total.subtract(pagoRepository.sumarPorReserva(reservaId));
         Pageable pagina = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("fecha", "id"));
         return pagoRepository.findByReservaId(reservaId, pagina).map(p -> aResponse(p, total, saldo)).getContent();
+    }
+
+    /** Sin check-in y con el plazo vencido no se cobra: el pago acabaría en un No-show (RF-16). */
+    private static void verificarPlazo(Reserva reserva, OffsetDateTime ahora) {
+        if (reserva.getEstado() != EstadoReserva.EN_CURSO
+                && CalculadoraEstadia.plazoCheckInVencido(reserva, ahora)) {
+            OffsetDateTime limite = CalculadoraEstadia.limiteCheckIn(reserva);
+            throw new ConflictoException("El plazo de check-in venció el " + limite.toLocalDate() + " a las "
+                    + limite.toLocalTime() + " y la reserva no admite pagos. Si sigue PENDIENTE, se pueden cambiar "
+                    + "sus fechas antes de cobrar");
+        }
     }
 
     /** RN-04: el mínimo usa los parámetros de esa reserva y el total con IVA. */

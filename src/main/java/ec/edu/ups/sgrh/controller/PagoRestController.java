@@ -53,7 +53,9 @@ public class PagoRestController {
     @Operation(summary = "Registrar pago",
             description = "Administrador y Recepcionista. Guarda el pago con su ingreso y su asiento, o no guarda "
                     + "nada, y devuelve el saldo actualizado. La reserva pasa de PENDIENTE a CONFIRMADA cuando sus "
-                    + "pagos alcanzan el anticipo mínimo. Un pago no se edita ni se elimina.")
+                    + "pagos alcanzan el anticipo mínimo. Una PENDIENTE o CONFIRMADA no admite pagos después de "
+                    + "la hora de check-out del día siguiente a la llegada; si sigue PENDIENTE, se pueden cambiar "
+                    + "sus fechas antes de cobrar. Un pago no se edita ni se elimina.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Pago registrado",
                     content = @Content(schema = @Schema(implementation = PagoResponseRest.class))),
@@ -62,8 +64,8 @@ public class PagoRestController {
             @ApiResponse(responseCode = "404", description = "La reserva no existe",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "409",
-                    description = "La reserva está cancelada, finalizada o en No-show, o hay otra "
-                    + "operación simultánea",
+                    description = "La reserva está cancelada, finalizada o en No-show; venció su plazo de "
+                    + "check-in; o hay otra operación simultánea",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "422",
                     description = "Valor no positivo o mayor que el saldo; sin regla contable PAGO para "

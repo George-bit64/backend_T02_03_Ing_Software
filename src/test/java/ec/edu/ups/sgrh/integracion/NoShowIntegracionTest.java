@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,11 +59,12 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * No-show (RF-16) contra PostgreSQL 16 real (Testcontainers), con un reloj que mueve cada prueba. Las
+ * No-show (RF-16) y pagos con el plazo vencido (RF-21) contra PostgreSQL 16 real (Testcontainers), con un reloj que mueve cada prueba. Las
  * reservas llegan el 10/03/2030 y admiten el check-in hasta el 11/03 a las 12:00.
  */
 @SpringBootTest
@@ -283,6 +285,62 @@ class NoShowIntegracionTest {
         }
         assertTrue(salida.getAll().contains("No se marcó el No-show de la reserva " + mala));
         assertFalse(salida.getAll().contains("Dato privado"));
+    }
+
+    // ---------- Pagos con el plazo vencido (RF-21) ----------
+
+    private ResultActions pagar(String id, String valor) throws Exception {
+        return enviar("/" + id + "/pagos", "{\"formaPago\":\"EFECTIVO\",\"valor\":" + valor + "}");
+    }
+
+    private String bitacora() {
+        return texto("SELECT count(*) FROM registro_bitacora");
+    }
+
+    /** Con 1.00 pagado queda PENDIENTE; con 150.00, CONFIRMADA. */
+    @ParameterizedTest
+    @CsvSource({"1, PENDIENTE", "150, CONFIRMADA"})
+    void soloAdmitePagosHastaLaHoraExactaDelLimite(String anticipo, String estado) throws Exception {
+        String id = JsonPath.read(pedir(habitacion, LLEGADA, 3, anticipo).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.data[0].id");
+        RELOJ.poner(LIMITE);
+        pagar(id, "2").andExpect(status().isCreated()).andExpect(jsonPath("$.data[0].estadoReserva").value(estado));
+        String antes = entorno(id);
+        String registros = bitacora();
+        RELOJ.poner(LIMITE.plusMinutes(1));
+        pagar(id, "150").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errors[0].mensaje", containsString("venció el 2030-03-11 a las 12:00")))
+                .andExpect(jsonPath("$.errors[0].mensaje", containsString("Si sigue PENDIENTE")));
+        assertEquals(antes, entorno(id));
+        assertEquals(registros, bitacora());
+        assertEquals(estado + " true 0", estado(id));
+    }
+
+    @Test
+    void unaEnCursoVencidaSigueAdmitiendoPagos() throws Exception {
+        String id = confirmada(habitacion);
+        checkIn(id).andExpect(status().isOk());
+        RELOJ.poner(LIMITE.plusDays(1));
+        pagar(id, "195").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data[0].saldoReserva").value(0.00));
+    }
+
+    @Test
+    void unaPendienteVencidaVuelveAAdmitirPagosTrasCambiarSusFechas() throws Exception {
+        String id = JsonPath.read(pedir(habitacion, LLEGADA, 3, "1").andReturn().getResponse()
+                .getContentAsString(), "$.data[0].id");
+        RELOJ.poner(LIMITE.plusMinutes(1));
+        pagar(id, "150").andExpect(status().isConflict());
+        LocalDate nueva = LLEGADA.plusDays(1);
+        mvc.perform(put(RESERVAS + "/" + id).with(jwt().jwt(j -> j.subject(ID_ADMIN))
+                .authorities(new SimpleGrantedAuthority("ROLE_RECEPCIONISTA")))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                {"habitacionIds":["%s"],"fechaLlegada":"%s","fechaSalida":"%s","adultos":1,"ninos":0}""".formatted(
+                habitacion, nueva, nueva.plusDays(3)))).andExpect(status().isOk());
+        pagar(id, "150").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data[0].estadoReserva").value("CONFIRMADA"));
+        reservaService.marcarNoShow();
+        assertEquals("CONFIRMADA true 0", estado(id));
     }
 
     // ---------- Concurrencia ----------

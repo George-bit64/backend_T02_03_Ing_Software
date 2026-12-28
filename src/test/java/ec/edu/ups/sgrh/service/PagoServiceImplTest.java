@@ -27,6 +27,8 @@ import org.springframework.data.domain.Sort;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -73,7 +75,9 @@ class PagoServiceImplTest {
         ParametroHotel parametro = new ParametroHotel();
         parametro.setPorcentajeIva(new BigDecimal("15.00"));
         parametro.setPorcentajeAnticipo(new BigDecimal("30.00"));
+        parametro.setHoraCheckOut(LocalTime.of(12, 0));
         reserva.setId(reservaId);
+        reserva.setFechaLlegada(LocalDate.of(2026, 12, 28));
         reserva.setEstado(EstadoReserva.PENDIENTE);
         reserva.setParametro(parametro);
         Usuario usuario = new Usuario();
