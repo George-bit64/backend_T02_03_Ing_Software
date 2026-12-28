@@ -90,6 +90,20 @@ public class HabitacionServiceImpl implements HabitacionService {
         return aResponse(guardada);
     }
 
+    @Override
+    @Transactional
+    public HabitacionResponse terminarLimpieza(UUID id, UUID actorId) {
+        Habitacion habitacion = habitacionRepository.buscarConBloqueo(id)
+                .orElseThrow(HabitacionServiceImpl::inexistente);
+        if (habitacion.getEstado() != EstadoHabitacion.EN_LIMPIEZA) {
+            throw new ConflictoException("La habitación no está EN_LIMPIEZA");
+        }
+        habitacion.setEstado(EstadoHabitacion.DISPONIBLE);
+        Habitacion guardada = habitacionRepository.save(habitacion);
+        bitacora.registrar(actorId, AccionBitacora.TERMINAR_LIMPIEZA, ENTIDAD, id.toString());
+        return aResponse(guardada);
+    }
+
     /** No toca el estado: solo cambia por sus propias operaciones. */
     private HabitacionResponse guardar(Habitacion habitacion, HabitacionRequest request, String accion,
                                        UUID actorId) {

@@ -1,6 +1,9 @@
 package ec.edu.ups.sgrh.controller;
 
+import ec.edu.ups.sgrh.request.CancelacionRequest;
+import ec.edu.ups.sgrh.request.ReservaActualizarRequest;
 import ec.edu.ups.sgrh.request.ReservaRequest;
+import ec.edu.ups.sgrh.response.CancelacionResponseRest;
 import ec.edu.ups.sgrh.response.ReservaResponseRest;
 import ec.edu.ups.sgrh.response.ResponseRest;
 import ec.edu.ups.sgrh.service.ReservaService;
@@ -25,6 +28,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,7 +39,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/reservas")
-@Tag(name = "Reservas", description = "Creación y consulta de reservas (RF-11, RF-12)")
+@Tag(name = "Reservas", description = "Creación, consulta, modificación y cancelación (RF-11, RF-12, RF-14, RF-15)")
 @ApiResponses({
         @ApiResponse(responseCode = "401", description = "Acceso no autorizado: sin token o token inválido",
                 content = @Content(schema = @Schema(implementation = ResponseRest.class))),
@@ -121,5 +125,62 @@ public class ReservaRestController {
     })
     public ResponseEntity<ReservaResponseRest> obtener(@PathVariable UUID id) {
         return ResponseEntity.ok(RespuestasRest.con(ReservaResponseRest::new, reservaService.obtener(id)));
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'RECEPCIONISTA')")
+    @Operation(summary = "Modificar reserva",
+            description = "Administrador y Recepcionista. Solo PENDIENTE o CONFIRMADA. Reemplaza fechas, "
+                    + "habitaciones y huéspedes, y recalcula todas las noches con las tarifas actuales. Una "
+                    + "PENDIENTE que ya alcanza el anticipo se confirma; una CONFIRMADA que deja de alcanzarlo "
+                    + "sigue CONFIRMADA y la respuesta lo indica en aviso.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Reserva modificada",
+                    content = @Content(schema = @Schema(implementation = ReservaResponseRest.class))),
+            @ApiResponse(responseCode = "400", description = "Datos o id con formato inválido, un error por campo",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "404", description = "La reserva no existe",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "409",
+                    description = "Habitación no disponible, o la reserva ya no está PENDIENTE ni "
+                    + "CONFIRMADA",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "422",
+                    description = "Fechas inválidas, sin adultos, huéspedes sobre la capacidad, "
+                    + "habitación inexistente o repetida, noche sin tarifa, o nuevo total menor que lo pagado",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class)))
+    })
+    public ResponseEntity<ReservaResponseRest> modificar(
+            @Parameter(description = "Id de la reserva") @PathVariable UUID id,
+            @Valid @RequestBody ReservaActualizarRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(RespuestasRest.con(ReservaResponseRest::new,
+                reservaService.modificar(id, request, RespuestasRest.idUsuario(jwt))));
+    }
+
+    @PostMapping("/{id}/cancelacion")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'GERENTE') "
+            + "or (hasRole('RECEPCIONISTA') and #request.sinPenalidad() != true)")
+    @Operation(summary = "Cancelar reserva",
+            description = "Administrador, Gerente y Recepcionista. Solo PENDIENTE o CONFIRMADA. Libera las "
+                    + "habitaciones. Si faltan menos horas de las permitidas para el check-in, calcula la "
+                    + "penalidad sobre lo pagado, según los parámetros de la reserva. Solo el Administrador y el "
+                    + "Gerente pueden enviar sinPenalidad=true. No genera devolución ni asiento contable.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Reserva cancelada",
+                    content = @Content(schema = @Schema(implementation = CancelacionResponseRest.class))),
+            @ApiResponse(responseCode = "400", description = "Datos o id con formato inválido, un error por campo",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "404", description = "La reserva no existe",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "409", description = "La reserva ya no está PENDIENTE ni CONFIRMADA",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class)))
+    })
+    public ResponseEntity<CancelacionResponseRest> cancelar(
+            @Parameter(description = "Id de la reserva") @PathVariable UUID id,
+            @Valid @RequestBody CancelacionRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(RespuestasRest.con(CancelacionResponseRest::new,
+                reservaService.cancelar(id, request, RespuestasRest.idUsuario(jwt))));
     }
 }

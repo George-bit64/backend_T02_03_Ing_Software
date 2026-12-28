@@ -146,4 +146,19 @@ class HabitacionServiceImplTest {
         assertThrows(RecursoNoEncontradoException.class, () -> service.obtener(otra));
         assertThrows(RecursoNoEncontradoException.class, () -> service.cambiarMantenimiento(otra, true, actor));
     }
+
+    @ParameterizedTest
+    @EnumSource(EstadoHabitacion.class)
+    void soloTerminaLaLimpiezaDeUnaHabitacionEnLimpieza(EstadoHabitacion estado) {
+        existente.setEstado(estado);
+        when(repo.buscarConBloqueo(id)).thenReturn(Optional.of(existente));
+        when(repo.save(existente)).thenReturn(existente);
+        if (estado == EstadoHabitacion.EN_LIMPIEZA) {
+            assertEquals("DISPONIBLE", service.terminarLimpieza(id, actor).estado());
+            verify(bitacora).registrar(actor, AccionBitacora.TERMINAR_LIMPIEZA, "Habitacion", id.toString());
+        } else {
+            assertThrows(ConflictoException.class, () -> service.terminarLimpieza(id, actor));
+            assertEquals(estado, existente.getEstado());
+        }
+    }
 }

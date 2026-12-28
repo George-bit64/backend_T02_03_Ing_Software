@@ -4,6 +4,7 @@ import ec.edu.ups.sgrh.exception.ConflictoException;
 import ec.edu.ups.sgrh.exception.RecursoNoEncontradoException;
 import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.CanalReserva;
+import ec.edu.ups.sgrh.model.Cancelacion;
 import ec.edu.ups.sgrh.model.Cliente;
 import ec.edu.ups.sgrh.model.EstadoHabitacion;
 import ec.edu.ups.sgrh.model.EstadoReserva;
@@ -13,6 +14,7 @@ import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.Tarifa;
 import ec.edu.ups.sgrh.model.TipoHabitacion;
+import ec.edu.ups.sgrh.repository.CancelacionRepository;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
 import ec.edu.ups.sgrh.repository.PagoRepository;
@@ -22,13 +24,17 @@ import ec.edu.ups.sgrh.repository.ReservaRepository;
 import ec.edu.ups.sgrh.repository.TarifaRepository;
 import ec.edu.ups.sgrh.repository.TipoHabitacionRepository;
 import ec.edu.ups.sgrh.repository.UsuarioRepository;
+import ec.edu.ups.sgrh.request.CancelacionRequest;
 import ec.edu.ups.sgrh.request.PagoRequest;
+import ec.edu.ups.sgrh.request.ReservaActualizarRequest;
 import ec.edu.ups.sgrh.request.ReservaRequest;
+import ec.edu.ups.sgrh.response.CancelacionResponse;
 import ec.edu.ups.sgrh.response.PagoResponse;
 import ec.edu.ups.sgrh.response.ReservaResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.CannotAcquireLockException;
@@ -40,13 +46,16 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,6 +86,7 @@ class ReservaServiceImplTest {
     private ParametroHotelRepository parametros;
     private PagoRepository pagos;
     private PagoService pagoService;
+    private final CancelacionRepository cancelaciones = mock(CancelacionRepository.class);
     private RegistroBitacoraService bitacora;
     private ReservaServiceImpl service;
     private Habitacion h1;
@@ -95,7 +105,8 @@ class ReservaServiceImplTest {
         bitacora = mock(RegistroBitacoraService.class);
         ClienteRepository clientes = mock(ClienteRepository.class);
         service = new ReservaServiceImpl(repo, asignadas, habitaciones, mock(TipoHabitacionRepository.class), tarifas,
-                clientes, mock(UsuarioRepository.class), parametros, pagos, pagoService, bitacora, RELOJ);
+                clientes, mock(UsuarioRepository.class), parametros, pagos, pagoService, cancelaciones, bitacora,
+                RELOJ);
 
         Cliente cliente = new Cliente();
         cliente.setId(clienteId);
@@ -110,7 +121,7 @@ class ReservaServiceImplTest {
         h1 = habitacion("101", doble);
         h2 = habitacion("102", doble);
         when(habitaciones.bloquearEnOrden(anyCollection())).thenReturn(List.of(h1, h2));
-        when(habitaciones.bloquearEnOrden(List.of(h1.getId()))).thenReturn(List.of(h1));
+        when(habitaciones.bloquearEnOrden(Set.of(h1.getId()))).thenReturn(List.of(h1));
         Tarifa tarifa = new Tarifa();
         tarifa.setTipo(doble);
         tarifa.setFechaInicio(LocalDate.of(2026, 1, 1));
@@ -225,7 +236,7 @@ class ReservaServiceImplTest {
     void unInterbloqueoAlBloquearOAlGuardarEsNoDisponible() {
         when(repo.saveAndFlush(any())).thenThrow(new CannotAcquireLockException("40P01"));
         noDisponible();
-        when(habitaciones.bloquearEnOrden(List.of(h1.getId()))).thenThrow(new CannotAcquireLockException("40P01"));
+        when(habitaciones.bloquearEnOrden(Set.of(h1.getId()))).thenThrow(new CannotAcquireLockException("40P01"));
         noDisponible();
     }
 
@@ -287,5 +298,125 @@ class ReservaServiceImplTest {
         }
         // Un interbloqueo del pago no es "Habitación no disponible".
         assertThrows(CannotAcquireLockException.class, () -> service.crear(conAnticipo(anticipo), actor));
+    }
+
+    // ---------- Modificar y cancelar ----------
+
+    /** Reserva de h1 por dos noches: total 115.00 y anticipo mínimo 34.50. */
+    private Reserva existente(EstadoReserva estado, String pagado) {
+        parametro.setPorcentajeAnticipo(new BigDecimal("30.00"));
+        parametro.setPorcentajePenalidad(new BigDecimal("50.00"));
+        parametro.setHorasSinPenalidad(48);
+        parametro.setHoraCheckIn(LocalTime.of(22, 0));
+        Reserva r = new Reserva();
+        r.setId(UUID.randomUUID());
+        r.setCodigo("RES-ABCD2345");
+        r.setCliente(new Cliente());
+        r.setCanal(CanalReserva.TELEFONO);
+        r.setObservaciones("");
+        r.setParametro(parametro);
+        r.setEstado(estado);
+        r.setFechaLlegada(HOY.plusDays(2));
+        r.setFechaSalida(HOY.plusDays(4));
+        r.agregarHabitacion(h1).agregarNoche(HOY.plusDays(2), new BigDecimal("50.00"));
+        when(repo.buscarConBloqueo(r.getId())).thenReturn(Optional.of(r));
+        when(asignadas.buscarHabitacionIds(r.getId())).thenReturn(List.of(h1.getId()));
+        when(pagos.sumarPorReserva(r.getId())).thenReturn(new BigDecimal(pagado));
+        return r;
+    }
+
+    private ReservaActualizarRequest cambio(int noches) {
+        return new ReservaActualizarRequest(List.of(h1.getId()), HOY, HOY.plusDays(noches), 2, 0);
+    }
+
+    @Test
+    void modificarRecalculaTodasLasNoches() {
+        Reserva r = existente(EstadoReserva.CONFIRMADA, "60.00");
+        ReservaResponse res = service.modificar(r.getId(), cambio(3), actor);
+        assertEquals(new BigDecimal("172.50"), res.total());
+        assertEquals(new BigDecimal("112.50"), res.saldo());
+        assertEquals(List.of(HOY, HOY.plusDays(1), HOY.plusDays(2)),
+                res.habitaciones().getFirst().noches().stream().map(n -> n.fecha()).toList());
+        assertNull(res.aviso());
+        verify(bitacora).registrar(actor, AccionBitacora.MODIFICAR, "Reserva", r.getId().toString());
+    }
+
+    @Test
+    void modificarBajoElAnticipoAvisaYNoCambiaElEstado() {
+        Reserva r = existente(EstadoReserva.CONFIRMADA, "34.50");
+        ReservaResponse res = service.modificar(r.getId(), cambio(3), actor);
+        assertEquals("CONFIRMADA", res.estado());
+        assertTrue(res.aviso().contains("51.75"), res.aviso());
+    }
+
+    @Test
+    void modificarConfirmaUnaPendienteQueYaAlcanzaElAnticipo() {
+        Reserva r = existente(EstadoReserva.PENDIENTE, "20.00");
+        ReservaResponse res = service.modificar(r.getId(), cambio(1), actor);
+        assertEquals("CONFIRMADA", res.estado());
+        assertNull(res.aviso());
+        verify(bitacora).registrar(actor, AccionBitacora.CONFIRMAR, "Reserva", r.getId().toString());
+    }
+
+    @Test
+    void sinPagosNoSeConfirmaAunqueElAnticipoSeaCero() {
+        Reserva r = existente(EstadoReserva.PENDIENTE, "0");
+        parametro.setPorcentajeAnticipo(BigDecimal.ZERO);
+        assertEquals("PENDIENTE", service.modificar(r.getId(), cambio(1), actor).estado());
+    }
+
+    @Test
+    void modificarRechazaTotalMenorQueLoPagadoYHabitacionOcupada() {
+        Reserva r = existente(EstadoReserva.CONFIRMADA, "57.51");
+        assertThrows(ReglaNegocioException.class, () -> service.modificar(r.getId(), cambio(1), actor));
+        verifyNoInteractions(bitacora);
+
+        Reserva otra = existente(EstadoReserva.CONFIRMADA, "0");
+        when(asignadas.existeSuperpuestaEnOtra(otra.getId(), List.of(h1.getId()), HOY, HOY.plusDays(1)))
+                .thenReturn(true);
+        assertEquals("Habitación no disponible", assertThrows(ConflictoException.class,
+                () -> service.modificar(otra.getId(), cambio(1), actor)).getMessage());
+        verifyNoInteractions(bitacora);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            // El check-in es dentro de 48 horas exactas: sin penalidad. Un minuto antes, con penalidad.
+            "22:00, false, 0.00,  CANCELAR",
+            "21:59, false, 17.26, CANCELAR",
+            "21:59, true,  0.00,  CANCELAR_SIN_PENALIDAD"
+    })
+    void penalidadEnElLimiteDeHoras(LocalTime horaCheckIn, boolean sinPenalidad, BigDecimal penalidad,
+                                    String accion) {
+        Reserva r = existente(EstadoReserva.CONFIRMADA, "34.51");
+        parametro.setHoraCheckIn(horaCheckIn);
+        CancelacionRequest request = new CancelacionRequest(" Dato privado ", sinPenalidad);
+        CancelacionResponse res = service.cancelar(r.getId(), request, actor);
+
+        assertEquals(penalidad, res.valorPenalidad());
+        assertEquals("Dato privado", res.motivo());
+        assertEquals("CANCELADA", res.estado());
+        assertEquals(EstadoReserva.CANCELADA, r.getEstado());
+        assertFalse(r.getHabitaciones().getFirst().isActiva());
+        verify(bitacora).registrar(actor, accion, "Reserva", r.getId().toString());
+        ArgumentCaptor<Cancelacion> captor = ArgumentCaptor.forClass(Cancelacion.class);
+        verify(cancelaciones).save(captor.capture());
+        assertEquals(penalidad, captor.getValue().getValorPenalidad());
+        for (Object o : List.of(request, res, captor.getValue())) {
+            assertFalse(o.toString().contains("privado"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoReserva.class, names = {"PENDIENTE", "CONFIRMADA"}, mode = EnumSource.Mode.EXCLUDE)
+    void enOtrosEstadosNoSeModificaNiSeCancela(EstadoReserva estado) {
+        Reserva r = existente(estado, "0");
+        assertThrows(ConflictoException.class, () -> service.modificar(r.getId(), cambio(1), actor));
+        assertThrows(ConflictoException.class,
+                () -> service.cancelar(r.getId(), new CancelacionRequest("x", null), actor));
+        assertEquals(estado, r.getEstado());
+        verifyNoInteractions(bitacora, cancelaciones);
+        assertThrows(RecursoNoEncontradoException.class,
+                () -> service.modificar(UUID.randomUUID(), cambio(1), actor));
     }
 }

@@ -100,7 +100,7 @@ public class PagoServiceImpl implements PagoService {
 
     /** RN-04: el mínimo usa los parámetros de esa reserva y el total con IVA. */
     private void confirmarSiAlcanzaAnticipo(Reserva reserva, BigDecimal total, BigDecimal pagado, UUID actorId) {
-        BigDecimal minimo = CalculadoraEstadia.porcentaje(total, reserva.getParametro().getPorcentajeAnticipo());
+        BigDecimal minimo = CalculadoraEstadia.anticipoMinimo(total, reserva.getParametro());
         if (reserva.getEstado() == EstadoReserva.PENDIENTE && pagado.compareTo(minimo) >= 0) {
             reserva.setEstado(EstadoReserva.CONFIRMADA);
             bitacora.registrar(actorId, AccionBitacora.CONFIRMAR, ReservaServiceImpl.ENTIDAD,

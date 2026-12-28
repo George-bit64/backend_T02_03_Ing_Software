@@ -24,4 +24,7 @@ public interface HabitacionService {
 
     /** Pasa de DISPONIBLE a MANTENIMIENTO, o al revés (P-12). */
     HabitacionResponse cambiarMantenimiento(UUID id, boolean mantenimiento, UUID actorId);
+
+    /** Pasa de EN_LIMPIEZA a DISPONIBLE (RF-18). */
+    HabitacionResponse terminarLimpieza(UUID id, UUID actorId);
 }

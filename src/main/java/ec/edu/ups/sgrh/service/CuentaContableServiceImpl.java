@@ -97,6 +97,9 @@ public class CuentaContableServiceImpl implements CuentaContableService {
         if (request.esMovimiento() && cuentaContableRepository.existsByCuentaPadreCodigo(codigo)) {
             throw new ConflictoException("Una cuenta con subcuentas no puede ser de movimiento", "esMovimiento");
         }
+        if (cuenta.getTipo() != request.tipo() && lineaAsientoRepository.existsByCuentaCodigo(codigo)) {
+            throw new ConflictoException("Una cuenta con movimientos no puede cambiar de tipo", "tipo");
+        }
         if (cuenta.isEsMovimiento() && !request.esMovimiento()) {
             verificarSinMovimientos(codigo, "Una cuenta con movimientos debe seguir siendo de movimiento");
             verificarSinReglas(codigo, "Una cuenta usada en reglas contables debe seguir siendo de movimiento");

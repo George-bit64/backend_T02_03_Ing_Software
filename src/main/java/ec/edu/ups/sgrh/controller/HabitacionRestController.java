@@ -36,7 +36,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/habitaciones")
-@Tag(name = "Habitaciones", description = "Habitaciones del hotel y su mantenimiento (RF-09)")
+@Tag(name = "Habitaciones", description = "Habitaciones del hotel, su mantenimiento y su limpieza (RF-09, RF-18)")
 @ApiResponses({
         @ApiResponse(responseCode = "401", description = "Acceso no autorizado: sin token o token inválido",
                 content = @Content(schema = @Schema(implementation = ResponseRest.class))),
@@ -160,5 +160,26 @@ public class HabitacionRestController {
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(RespuestasRest.con(HabitacionResponseRest::new,
                 habitacionService.cambiarMantenimiento(id, request.mantenimiento(), RespuestasRest.idUsuario(jwt))));
+    }
+
+    @PatchMapping("/{id}/limpieza")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'AMA_DE_LLAVES')")
+    @Operation(summary = "Terminar limpieza",
+            description = "Administrador y Ama de llaves. Pasa de EN_LIMPIEZA a DISPONIBLE; no lleva cuerpo.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Habitación disponible",
+                    content = @Content(schema = @Schema(implementation = HabitacionResponseRest.class))),
+            @ApiResponse(responseCode = "400", description = "Id con formato inválido",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "404", description = "La habitación no existe",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class))),
+            @ApiResponse(responseCode = "409", description = "La habitación no está EN_LIMPIEZA",
+                    content = @Content(schema = @Schema(implementation = ResponseRest.class)))
+    })
+    public ResponseEntity<HabitacionResponseRest> terminarLimpieza(
+            @PathVariable UUID id,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(RespuestasRest.con(HabitacionResponseRest::new,
+                habitacionService.terminarLimpieza(id, RespuestasRest.idUsuario(jwt))));
     }
 }

@@ -274,4 +274,16 @@ class CuentaContableServiceImplTest {
         verify(repo, never()).delete(any());
         verify(repo, never()).save(any());
     }
+
+    @Test
+    void conMovimientosNoCambiaDeTipo() {
+        existente("1.1.01", null, true).setTipo(TipoCuenta.GASTO);
+        when(lineas.existsByCuentaCodigo("1.1.01")).thenReturn(true);
+        assertEquals("tipo", assertThrows(ConflictoException.class,
+                () -> service.actualizar("1.1.01", editarRequest(null, true), UUID.randomUUID())).getCampo());
+        verify(repo, never()).save(any());
+
+        when(lineas.existsByCuentaCodigo("1.1.01")).thenReturn(false);
+        assertEquals("ACTIVO", service.actualizar("1.1.01", editarRequest(null, true), UUID.randomUUID()).tipo());
+    }
 }

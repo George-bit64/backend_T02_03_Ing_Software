@@ -1,5 +1,6 @@
 package ec.edu.ups.sgrh.service;
 
+import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.TipoIdentificacion;
 
 import java.util.Locale;
@@ -22,6 +23,23 @@ public final class ValidadorIdentificacion {
     public static String normalizar(TipoIdentificacion tipo, String identificacion) {
         String valor = identificacion.strip();
         return tipo == TipoIdentificacion.PASAPORTE ? valor.toUpperCase(Locale.ROOT) : valor;
+    }
+
+    /**
+     * Normaliza la identificación y comprueba que sea válida.
+     *
+     * @param campo campo que se informa si no lo es
+     */
+    static String validar(TipoIdentificacion tipo, String identificacion, String campo) {
+        String normalizada = normalizar(tipo, identificacion);
+        if (!esValida(tipo, normalizada)) {
+            throw new ReglaNegocioException(switch (tipo) {
+                case CEDULA -> "La cédula no es válida";
+                case RUC -> "El RUC no es válido";
+                case PASAPORTE -> "El pasaporte solo admite letras y números";
+            }, campo);
+        }
+        return normalizada;
     }
 
     /** Comprueba una identificación ya normalizada. */

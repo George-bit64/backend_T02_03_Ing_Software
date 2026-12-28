@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,7 +25,14 @@ public record ReservaResponse(
         @Schema(example = "15.00") BigDecimal porcentajeIva,
         @Schema(example = "25.65") BigDecimal iva,
         @Schema(description = "Subtotal más IVA", example = "196.65") BigDecimal total,
-        @Schema(description = "Total menos los pagos", example = "196.65") BigDecimal saldo) {
+        @Schema(description = "Total menos los pagos", example = "196.65") BigDecimal saldo,
+        @Schema(description = "Fecha y hora del check-in; nula si no se ha hecho",
+                example = "2027-07-10T15:10:00-05:00", nullable = true) OffsetDateTime checkIn,
+        @Schema(description = "Fecha y hora del check-out; nula si no se ha hecho",
+                example = "2027-07-12T11:20:00-05:00", nullable = true) OffsetDateTime checkOut,
+        @Schema(description = "Advertencia de la operación; nula si no hay",
+                example = "Lo pagado (30.00) no alcanza el anticipo mínimo (59.00); la reserva sigue CONFIRMADA",
+                nullable = true) String aviso) {
 
     /** Sin observaciones: pueden contener datos personales (RNF-07). */
     @Override

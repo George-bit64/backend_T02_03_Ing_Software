@@ -66,6 +66,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
                                 "/api/v1/tarifas", "/api/v1/tarifas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/habitaciones/*/limpieza")
+                        .hasAnyRole("ADMINISTRADOR", "AMA_DE_LLAVES")
                         .requestMatchers("/api/v1/habitaciones", "/api/v1/habitaciones/**",
                                 "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
                                 "/api/v1/tarifas", "/api/v1/tarifas/**")
@@ -73,6 +75,10 @@ public class SecurityConfig {
                         // Disponibilidad, reservas y pagos (RF-10, RF-11, RF-21): el Contador solo consulta.
                         .requestMatchers(HttpMethod.GET, "/api/v1/reservas", "/api/v1/reservas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
+                        // El Gerente no consulta reservas, pero sí cancela y cierra la salida (RF-15, RF-18).
+                        .requestMatchers(HttpMethod.POST, "/api/v1/reservas/*/cancelacion",
+                                "/api/v1/reservas/*/check-out")
+                        .hasAnyRole("ADMINISTRADOR", "GERENTE", "RECEPCIONISTA")
                         .requestMatchers("/api/v1/reservas", "/api/v1/reservas/**",
                                 "/api/v1/disponibilidad", "/api/v1/disponibilidad/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")

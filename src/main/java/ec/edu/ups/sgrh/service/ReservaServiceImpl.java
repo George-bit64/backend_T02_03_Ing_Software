@@ -4,6 +4,7 @@ import ec.edu.ups.sgrh.exception.ConflictoException;
 import ec.edu.ups.sgrh.exception.MensajesError;
 import ec.edu.ups.sgrh.exception.RecursoNoEncontradoException;
 import ec.edu.ups.sgrh.exception.ReglaNegocioException;
+import ec.edu.ups.sgrh.model.Cancelacion;
 import ec.edu.ups.sgrh.model.Cliente;
 import ec.edu.ups.sgrh.model.EstadoHabitacion;
 import ec.edu.ups.sgrh.model.EstadoReserva;
@@ -13,6 +14,7 @@ import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.ReservaHabitacion;
 import ec.edu.ups.sgrh.model.Tarifa;
+import ec.edu.ups.sgrh.repository.CancelacionRepository;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
 import ec.edu.ups.sgrh.repository.PagoRepository;
@@ -22,8 +24,11 @@ import ec.edu.ups.sgrh.repository.ReservaRepository;
 import ec.edu.ups.sgrh.repository.TarifaRepository;
 import ec.edu.ups.sgrh.repository.TipoHabitacionRepository;
 import ec.edu.ups.sgrh.repository.UsuarioRepository;
+import ec.edu.ups.sgrh.request.CancelacionRequest;
 import ec.edu.ups.sgrh.request.PagoRequest;
+import ec.edu.ups.sgrh.request.ReservaActualizarRequest;
 import ec.edu.ups.sgrh.request.ReservaRequest;
+import ec.edu.ups.sgrh.response.CancelacionResponse;
 import ec.edu.ups.sgrh.response.NochePrecioResponse;
 import ec.edu.ups.sgrh.response.ReservaHabitacionResponse;
 import ec.edu.ups.sgrh.response.ReservaResponse;
@@ -47,7 +52,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+
+import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
 
 @Service
 public class ReservaServiceImpl implements ReservaService {
@@ -72,6 +80,7 @@ public class ReservaServiceImpl implements ReservaService {
     private final ParametroHotelRepository parametroHotelRepository;
     private final PagoRepository pagoRepository;
     private final PagoService pagoService;
+    private final CancelacionRepository cancelacionRepository;
     private final RegistroBitacoraService bitacora;
     private final Clock clock;
     private final SecureRandom aleatorio = new SecureRandom();
@@ -85,6 +94,7 @@ public class ReservaServiceImpl implements ReservaService {
                               UsuarioRepository usuarioRepository,
                               ParametroHotelRepository parametroHotelRepository,
                               PagoRepository pagoRepository, PagoService pagoService,
+                              CancelacionRepository cancelacionRepository,
                               RegistroBitacoraService bitacora, Clock clock) {
         this.reservaRepository = reservaRepository;
         this.reservaHabitacionRepository = reservaHabitacionRepository;
@@ -96,6 +106,7 @@ public class ReservaServiceImpl implements ReservaService {
         this.parametroHotelRepository = parametroHotelRepository;
         this.pagoRepository = pagoRepository;
         this.pagoService = pagoService;
+        this.cancelacionRepository = cancelacionRepository;
         this.bitacora = bitacora;
         this.clock = clock;
     }
@@ -103,22 +114,25 @@ public class ReservaServiceImpl implements ReservaService {
     @Override
     @Transactional
     public ReservaResponse crear(ReservaRequest request, UUID actorId) {
-        validarDatos(request);
+        validarDatos(request.fechaLlegada(), request.fechaSalida(), request.adultos(), request.habitacionIds());
         Cliente cliente = clienteRepository.findById(request.clienteId())
                 .orElseThrow(() -> new ReglaNegocioException("El cliente no existe", "clienteId"));
         ParametroHotel parametro = parametroHotelRepository
                 .findFirstByVigenteDesdeLessThanEqualOrderByVigenteDesdeDesc(OffsetDateTime.now(clock))
                 .orElseThrow(() -> new ReglaNegocioException("No hay parámetros del hotel configurados"));
-        Reserva reserva = guardar(request, cliente, parametro, actorId);
+        Reserva reserva = ocupando(() -> ocuparHabitaciones(request, cliente, parametro, actorId));
         bitacora.registrar(actorId, AccionBitacora.CREAR, ENTIDAD, reserva.getId().toString());
         BigDecimal pagado = registrarAnticipo(reserva, request.anticipo(), actorId);
-        return aResponse(reserva, reserva.getHabitaciones(), pagado);
+        return aResponse(reserva, reserva.getHabitaciones(), pagado, null);
     }
 
-    /** Solo aquí un bloqueo no obtenido significa que la habitación no está disponible. */
-    private Reserva guardar(ReservaRequest request, Cliente cliente, ParametroHotel parametro, UUID actorId) {
+    /**
+     * Ejecuta el paso que ocupa habitaciones. Solo aquí un bloqueo no obtenido significa que la
+     * habitación no está disponible.
+     */
+    private static <T> T ocupando(Supplier<T> paso) {
         try {
-            return ocuparHabitaciones(request, cliente, parametro, actorId);
+            return paso.get();
         } catch (PessimisticLockingFailureException ex) {
             // PostgreSQL puede resolver dos reservas simultáneas con un interbloqueo (40P01) en lugar
             // de 23P01. Aquí significa lo mismo: otra operación se quedó con la habitación.
@@ -128,9 +142,11 @@ public class ReservaServiceImpl implements ReservaService {
 
     private Reserva ocuparHabitaciones(ReservaRequest request, Cliente cliente, ParametroHotel parametro,
                                        UUID actorId) {
-        List<Habitacion> habitaciones = bloquearHabitaciones(request.habitacionIds());
-        validarCapacidad(request, habitaciones);
-        verificarDisponibles(request, habitaciones);
+        List<Habitacion> habitaciones = bloquearHabitaciones(request.habitacionIds(), List.of());
+        validarCapacidad(request.adultos(), request.ninos(), habitaciones);
+        // Consulta informativa: la garantía es la restricción ex_sin_solape (DA-01).
+        verificarDisponibles(habitaciones, reservaHabitacionRepository.existeSuperpuesta(
+                request.habitacionIds(), request.fechaLlegada(), request.fechaSalida()));
 
         Reserva reserva = new Reserva();
         reserva.setCliente(cliente);
@@ -170,12 +186,122 @@ public class ReservaServiceImpl implements ReservaService {
     }
 
     @Override
+    @Transactional
+    public ReservaResponse modificar(UUID id, ReservaActualizarRequest request, UUID actorId) {
+        Reserva reserva = bloquearNoIniciada(id);
+        validarDatos(request.fechaLlegada(), request.fechaSalida(), request.adultos(), request.habitacionIds());
+        List<ReservaHabitacion> asignadas = ocupando(() -> reasignarHabitaciones(reserva, request));
+
+        BigDecimal pagado = pagoRepository.sumarPorReserva(id);
+        BigDecimal total = CalculadoraEstadia.importesDe(asignadas, reserva.getParametro().getPorcentajeIva())
+                .total();
+        if (total.compareTo(pagado) < 0) {
+            throw new ReglaNegocioException("El nuevo total (" + total + ") es menor que lo pagado (" + pagado + ")");
+        }
+        bitacora.registrar(actorId, AccionBitacora.MODIFICAR, ENTIDAD, id.toString());
+        return aResponse(reserva, asignadas, pagado, revisarAnticipo(reserva, total, pagado, actorId));
+    }
+
+    /**
+     * Sustituye las habitaciones y las noches. ex_sin_solape no es diferible y Hibernate escribe las
+     * inserciones antes que los borrados: por eso cada paso se escribe por separado, y las fechas
+     * cambian cuando la reserva ya no tiene habitaciones a las que propagarlas.
+     */
+    private List<ReservaHabitacion> reasignarHabitaciones(Reserva reserva, ReservaActualizarRequest request) {
+        UUID id = reserva.getId();
+        List<Habitacion> habitaciones = bloquearHabitaciones(request.habitacionIds(),
+                reservaHabitacionRepository.buscarHabitacionIds(id));
+        validarCapacidad(request.adultos(), request.ninos(), habitaciones);
+        verificarDisponibles(habitaciones, reservaHabitacionRepository.existeSuperpuestaEnOtra(id,
+                request.habitacionIds(), request.fechaLlegada(), request.fechaSalida()));
+
+        // Carga las noches en una consulta, para no pedirlas habitación por habitación al borrarlas.
+        reservaHabitacionRepository.buscarPorReservas(List.of(id));
+        reserva.getHabitaciones().clear();
+        reservaRepository.flush();
+        reserva.setFechaLlegada(request.fechaLlegada());
+        reserva.setFechaSalida(request.fechaSalida());
+        reserva.setAdultos(request.adultos());
+        reserva.setNinos(request.ninos());
+        reservaRepository.flush();
+        asignarHabitaciones(reserva, habitaciones);
+        reservaRepository.flush();
+        return reserva.getHabitaciones();
+    }
+
+    /**
+     * Tras modificar, una PENDIENTE que ya alcanza el anticipo se confirma; una CONFIRMADA que deja
+     * de alcanzarlo no cambia de estado (Tabla 14).
+     *
+     * @return el aviso para la respuesta, o nulo
+     */
+    private String revisarAnticipo(Reserva reserva, BigDecimal total, BigDecimal pagado, UUID actorId) {
+        BigDecimal minimo = CalculadoraEstadia.anticipoMinimo(total, reserva.getParametro());
+        boolean alcanza = pagado.compareTo(minimo) >= 0;
+        if (reserva.getEstado() == EstadoReserva.CONFIRMADA) {
+            return alcanza ? null : "Lo pagado (" + pagado + ") no alcanza el anticipo mínimo (" + minimo
+                    + "); la reserva sigue CONFIRMADA";
+        }
+        // Sin pagos no se confirma, ni siquiera con un anticipo del 0 %: igual que al crearla.
+        if (alcanza && pagado.signum() > 0) {
+            reserva.setEstado(EstadoReserva.CONFIRMADA);
+            bitacora.registrar(actorId, AccionBitacora.CONFIRMAR, ENTIDAD, reserva.getId().toString());
+        }
+        return null;
+    }
+
+    @Override
+    @Transactional
+    public CancelacionResponse cancelar(UUID id, CancelacionRequest request, UUID actorId) {
+        Reserva reserva = bloquearNoIniciada(id);
+        habitacionRepository.bloquearEnOrden(reservaHabitacionRepository.buscarHabitacionIds(id));
+        BigDecimal pagado = pagoRepository.sumarPorReserva(id);
+        OffsetDateTime ahora = OffsetDateTime.now(clock);
+        boolean sinPenalidad = Boolean.TRUE.equals(request.sinPenalidad());
+        BigDecimal porcentaje = !sinPenalidad && fueraDePlazo(reserva, ahora)
+                ? reserva.getParametro().getPorcentajePenalidad() : BigDecimal.ZERO;
+
+        Cancelacion cancelacion = new Cancelacion();
+        cancelacion.setReserva(reserva);
+        cancelacion.setUsuario(usuarioRepository.getReferenceById(actorId));
+        cancelacion.setFechaHora(ahora);
+        cancelacion.setMotivo(request.motivo().strip());
+        cancelacion.setValorPenalidad(CalculadoraEstadia.porcentaje(pagado, porcentaje));
+        cancelacionRepository.save(cancelacion);
+
+        reserva.setEstado(EstadoReserva.CANCELADA);
+        reserva.getHabitaciones().forEach(rh -> rh.setActiva(false));
+        bitacora.registrar(actorId, sinPenalidad ? AccionBitacora.CANCELAR_SIN_PENALIDAD : AccionBitacora.CANCELAR,
+                ENTIDAD, id.toString());
+        return new CancelacionResponse(id, reserva.getCodigo(), reserva.getEstado().name(), actorId, ahora,
+                cancelacion.getMotivo(), pagado, cancelacion.getValorPenalidad());
+    }
+
+    /** Faltan menos de {@code horasSinPenalidad} para el check-in; con las horas justas no hay penalidad. */
+    private static boolean fueraDePlazo(Reserva reserva, OffsetDateTime ahora) {
+        ParametroHotel parametro = reserva.getParametro();
+        OffsetDateTime limite = reserva.getFechaLlegada().atTime(parametro.getHoraCheckIn()).atZone(ZONA_HOTEL)
+                .toOffsetDateTime().minusHours(parametro.getHorasSinPenalidad());
+        return ahora.isAfter(limite);
+    }
+
+    /** Bloquea la reserva antes que sus habitaciones, igual que los pagos y el check-in. */
+    private Reserva bloquearNoIniciada(UUID id) {
+        Reserva reserva = reservaRepository.buscarConBloqueo(id).orElseThrow(ReservaServiceImpl::inexistente);
+        if (reserva.getEstado() != EstadoReserva.PENDIENTE && reserva.getEstado() != EstadoReserva.CONFIRMADA) {
+            throw new ConflictoException("La reserva está " + reserva.getEstado()
+                    + " y ya no se puede modificar ni cancelar");
+        }
+        return reserva;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public ReservaResponse obtener(UUID id) {
         Reserva reserva = reservaRepository.buscarConParametros(id)
-                .orElseThrow(() -> new RecursoNoEncontradoException("La reserva no existe"));
+                .orElseThrow(ReservaServiceImpl::inexistente);
         return aResponse(reserva, reservaHabitacionRepository.buscarPorReservas(List.of(id)),
-                pagoRepository.sumarPorReserva(id));
+                pagoRepository.sumarPorReserva(id), null);
     }
 
     @Override
@@ -198,25 +324,32 @@ public class ReservaServiceImpl implements ReservaService {
                 .collect(Collectors.toMap(PagoRepository.TotalPagado::getReservaId,
                         PagoRepository.TotalPagado::getValor));
         return reservas.stream().map(r -> aResponse(r, habitaciones.getOrDefault(r.getId(), List.of()),
-                pagado.getOrDefault(r.getId(), BigDecimal.ZERO))).toList();
+                pagado.getOrDefault(r.getId(), BigDecimal.ZERO), null)).toList();
     }
 
     /** Reglas que no dependen de la base de datos. */
-    private void validarDatos(ReservaRequest request) {
-        CalculadoraEstadia.validarFechas(request.fechaLlegada(), request.fechaSalida(), LocalDate.now(clock),
-                "fechaLlegada", "fechaSalida");
-        if (request.adultos() < 1) {
+    private void validarDatos(LocalDate llegada, LocalDate salida, int adultos, List<UUID> habitacionIds) {
+        CalculadoraEstadia.validarFechas(llegada, salida, LocalDate.now(clock), "fechaLlegada", "fechaSalida");
+        if (adultos < 1) {
             throw new ReglaNegocioException("La reserva debe tener al menos un adulto", "adultos");
         }
-        if (new HashSet<>(request.habitacionIds()).size() < request.habitacionIds().size()) {
+        if (new HashSet<>(habitacionIds).size() < habitacionIds.size()) {
             throw new ReglaNegocioException("No se puede repetir una habitación", CAMPO_HABITACIONES);
         }
     }
 
-    /** Desde aquí, otra reserva de las mismas habitaciones espera a que esta termine (RF-12). */
-    private List<Habitacion> bloquearHabitaciones(List<UUID> ids) {
-        List<Habitacion> habitaciones = habitacionRepository.bloquearEnOrden(ids);
-        if (habitaciones.size() < ids.size()) {
+    /**
+     * Desde aquí, otra reserva de las mismas habitaciones espera a que esta termine (RF-12).
+     *
+     * @param pedidas  habitaciones que tendrá la reserva; son las que se devuelven
+     * @param actuales habitaciones que la reserva ya tiene, que se bloquean en la misma consulta
+     */
+    private List<Habitacion> bloquearHabitaciones(List<UUID> pedidas, List<UUID> actuales) {
+        Set<UUID> ids = new HashSet<>(pedidas);
+        ids.addAll(actuales);
+        List<Habitacion> habitaciones = habitacionRepository.bloquearEnOrden(ids).stream()
+                .filter(h -> pedidas.contains(h.getId())).toList();
+        if (habitaciones.size() < pedidas.size()) {
             throw new ReglaNegocioException("Una de las habitaciones no existe", CAMPO_HABITACIONES);
         }
         // Carga los tipos en una consulta, para no pedirlos uno por uno.
@@ -225,8 +358,8 @@ public class ReservaServiceImpl implements ReservaService {
     }
 
     /** RN-03: los huéspedes no superan la suma de capacidades. */
-    private static void validarCapacidad(ReservaRequest request, List<Habitacion> habitaciones) {
-        long huespedes = (long) request.adultos() + request.ninos();
+    private static void validarCapacidad(int adultos, int ninos, List<Habitacion> habitaciones) {
+        long huespedes = (long) adultos + ninos;
         long capacidad = habitaciones.stream().mapToLong(h -> h.getTipo().getCapacidadMaxima()).sum();
         if (huespedes > capacidad) {
             throw new ReglaNegocioException(
@@ -234,12 +367,8 @@ public class ReservaServiceImpl implements ReservaService {
         }
     }
 
-    /** Consulta informativa: la garantía es la restricción ex_sin_solape (DA-01). */
-    private void verificarDisponibles(ReservaRequest request, List<Habitacion> habitaciones) {
-        boolean enMantenimiento = habitaciones.stream()
-                .anyMatch(h -> h.getEstado() == EstadoHabitacion.MANTENIMIENTO);
-        if (enMantenimiento || reservaHabitacionRepository.existeSuperpuesta(request.habitacionIds(),
-                request.fechaLlegada(), request.fechaSalida())) {
+    private static void verificarDisponibles(List<Habitacion> habitaciones, boolean ocupadas) {
+        if (ocupadas || habitaciones.stream().anyMatch(h -> h.getEstado() == EstadoHabitacion.MANTENIMIENTO)) {
             throw noDisponible();
         }
     }
@@ -278,23 +407,26 @@ public class ReservaServiceImpl implements ReservaService {
         return habitaciones.stream().map(h -> h.getTipo().getId()).collect(Collectors.toSet());
     }
 
+    private static RecursoNoEncontradoException inexistente() {
+        return new RecursoNoEncontradoException("La reserva no existe");
+    }
+
     private static ConflictoException noDisponible() {
         return new ConflictoException(MensajesError.HABITACION_NO_DISPONIBLE, CAMPO_HABITACIONES);
     }
 
     /** El total y el saldo se calculan aquí; no se guardan. */
     private static ReservaResponse aResponse(Reserva r, Collection<ReservaHabitacion> asignadas,
-                                             BigDecimal pagado) {
+                                             BigDecimal pagado, String aviso) {
         BigDecimal porcentajeIva = r.getParametro().getPorcentajeIva();
         List<ReservaHabitacionResponse> habitaciones = asignadas.stream()
                 .sorted(Comparator.comparing(rh -> rh.getHabitacion().getNumero()))
                 .map(rh -> aResponse(rh, porcentajeIva)).toList();
-        var importes = CalculadoraEstadia.importes(asignadas.stream().flatMap(rh -> rh.getNoches().stream())
-                .map(NocheReserva::getPrecio).toList(), porcentajeIva);
+        var importes = CalculadoraEstadia.importesDe(asignadas, porcentajeIva);
         return new ReservaResponse(r.getId(), r.getCodigo(), r.getEstado().name(), r.getCliente().getId(),
                 r.getFechaLlegada(), r.getFechaSalida(), r.getAdultos(), r.getNinos(), r.getCanal().name(),
                 r.getObservaciones(), habitaciones, importes.subtotal(), porcentajeIva, importes.iva(),
-                importes.total(), importes.total().subtract(pagado));
+                importes.total(), importes.total().subtract(pagado), r.getCheckIn(), r.getCheckOut(), aviso);
     }
 
     private static ReservaHabitacionResponse aResponse(ReservaHabitacion rh, BigDecimal porcentajeIva) {
@@ -302,8 +434,7 @@ public class ReservaServiceImpl implements ReservaService {
         List<NochePrecioResponse> noches = rh.getNoches().stream()
                 .sorted(Comparator.comparing(NocheReserva::getFecha))
                 .map(n -> new NochePrecioResponse(n.getFecha(), n.getPrecio())).toList();
-        BigDecimal subtotal = CalculadoraEstadia.importes(
-                rh.getNoches().stream().map(NocheReserva::getPrecio).toList(), porcentajeIva).subtotal();
+        BigDecimal subtotal = CalculadoraEstadia.importesDe(List.of(rh), porcentajeIva).subtotal();
         return new ReservaHabitacionResponse(h.getId(), h.getNumero(), h.getTipo().getNombre(), noches, subtotal);
     }
 }

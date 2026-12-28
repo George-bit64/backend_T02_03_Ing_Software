@@ -2,7 +2,6 @@ package ec.edu.ups.sgrh.service;
 
 import ec.edu.ups.sgrh.exception.ConflictoException;
 import ec.edu.ups.sgrh.exception.RecursoNoEncontradoException;
-import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.Cliente;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.request.ClienteRequest;
@@ -93,17 +92,8 @@ public class ClienteServiceImpl implements ClienteService {
     }
 
     private static String identificacionValida(ClienteRequest request) {
-        String identificacion = ValidadorIdentificacion.normalizar(request.tipoIdentificacion(),
-                request.identificacion());
-        if (!ValidadorIdentificacion.esValida(request.tipoIdentificacion(), identificacion)) {
-            String mensaje = switch (request.tipoIdentificacion()) {
-                case CEDULA -> "La cédula no es válida";
-                case RUC -> "El RUC no es válido";
-                case PASAPORTE -> "El pasaporte solo admite letras y números";
-            };
-            throw new ReglaNegocioException(mensaje, "identificacion");
-        }
-        return identificacion;
+        return ValidadorIdentificacion.validar(request.tipoIdentificacion(), request.identificacion(),
+                "identificacion");
     }
 
     private static ConflictoException duplicado() {

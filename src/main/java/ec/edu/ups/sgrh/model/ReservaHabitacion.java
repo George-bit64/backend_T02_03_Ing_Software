@@ -51,6 +51,10 @@ public class ReservaHabitacion {
     @OneToMany(mappedBy = "reservaHabitacion", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<NocheReserva> noches = new ArrayList<>();
 
+    /** Huéspedes registrados en el check-in. */
+    @OneToMany(mappedBy = "reservaHabitacion", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<Alojamiento> alojamientos = new ArrayList<>();
+
     public UUID getId() {
         return id;
     }
@@ -105,6 +109,14 @@ public class ReservaHabitacion {
 
     public void agregarNoche(LocalDate fecha, BigDecimal precio) {
         noches.add(new NocheReserva(this, fecha, precio));
+    }
+
+    public List<Alojamiento> getAlojamientos() {
+        return alojamientos;
+    }
+
+    public void agregarHuesped(Huesped huesped, boolean esTitular) {
+        alojamientos.add(new Alojamiento(this, huesped, esTitular));
     }
 
     @Override

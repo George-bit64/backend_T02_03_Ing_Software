@@ -1,6 +1,9 @@
 package ec.edu.ups.sgrh.service;
 
 import ec.edu.ups.sgrh.exception.ReglaNegocioException;
+import ec.edu.ups.sgrh.model.NocheReserva;
+import ec.edu.ups.sgrh.model.ParametroHotel;
+import ec.edu.ups.sgrh.model.ReservaHabitacion;
 import ec.edu.ups.sgrh.model.Tarifa;
 
 import java.math.BigDecimal;
@@ -71,7 +74,18 @@ final class CalculadoraEstadia {
         return new Importes(subtotal, iva, subtotal.add(iva));
     }
 
-    /** Porcentaje de un importe: sirve para el IVA y para el anticipo mínimo (RN-04). */
+    /** Importes de todas las noches de las habitaciones de una reserva. */
+    static Importes importesDe(Collection<ReservaHabitacion> asignadas, BigDecimal porcentajeIva) {
+        return importes(asignadas.stream().flatMap(rh -> rh.getNoches().stream()).map(NocheReserva::getPrecio)
+                .toList(), porcentajeIva);
+    }
+
+    /** RN-04: anticipo mínimo según los parámetros de la reserva, sobre el total con IVA. */
+    static BigDecimal anticipoMinimo(BigDecimal total, ParametroHotel parametro) {
+        return porcentaje(total, parametro.getPorcentajeAnticipo());
+    }
+
+    /** Porcentaje de un importe: sirve para el IVA, el anticipo mínimo y la penalidad. */
     static BigDecimal porcentaje(BigDecimal importe, BigDecimal porcentaje) {
         return redondear(importe.multiply(porcentaje).divide(CIEN));
     }
