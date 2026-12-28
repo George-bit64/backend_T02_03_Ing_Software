@@ -14,6 +14,7 @@ API REST para la gestión de reservas de un hotel de hasta 80 habitaciones: conf
 | Migraciones | Flyway |
 | Seguridad | Spring Security con JWT (HS256) y contraseñas con BCrypt |
 | Documentación | springdoc-openapi (Swagger UI) |
+| Exportación | Apache POI (Excel) y OpenPDF (PDF) |
 | Pruebas | JUnit 5, Mockito y Testcontainers (PostgreSQL) |
 
 ## Arquitectura
@@ -40,7 +41,7 @@ Los controllers nunca acceden a `repository` ni devuelven entidades JPA.
 
 ### Formato de respuesta
 
-Todas las respuestas, también las de error, usan `ResponseRest`, con dos listas que nunca son nulas: `data` y `errors`.
+Todas las respuestas, también las de error, usan `ResponseRest` (salvo los [reportes exportados](#exportar-reportes)), con dos listas que nunca son nulas: `data` y `errors`.
 
 Éxito (`200 OK`):
 
@@ -87,13 +88,13 @@ Primero se construyó la base del backend:
 - **Anulación de facturas:** mediante una nota de crédito autorizada por el SRI simulado (RF-22); ver [Anular una factura](#anular-una-factura).
 - **Gastos:** registro y consulta de gastos operativos, cada uno con su asiento contable (RF-24, RF-25).
 - **Reportes:** libro diario, registro de huéspedes y registro de ocupación diario o mensual (RF-26, RF-27, RF-28).
+- **Exportación de reportes:** los tres reportes en PDF y Excel (RF-29); ver [Exportar reportes](#exportar-reportes).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| Exportación de reportes | RF-29 |
 
 ## Cómo ejecutar
 
@@ -211,6 +212,21 @@ En Fish, usa `set -gx SGRH_SMTP_SERVIDOR localhost`, y lo mismo con las demás.
 3. Consulta `GET /api/v1/reservas/{id}/notificaciones`: el estado es `ENVIADA`.
 4. Para ver los reintentos, detén el buzón con `docker stop sgrh-mail`, confirma otra reserva y observa cómo aumenta `intentos`. Al iniciarlo de nuevo con `docker start sgrh-mail`, el correo llega. Mailpit guarda los correos en memoria: al detenerlo se pierden los anteriores.
 
+## Exportar reportes
+
+Cada reporte se descarga en PDF o Excel añadiendo `/exportacion` a su ruta y el parámetro `formato` (`PDF` o `XLSX`):
+
+```bash
+curl -OJ "http://localhost:8080/api/v1/reportes/libro-diario/exportacion?desde=2026-12-01&hasta=2026-12-28&formato=XLSX" \
+  -H "Authorization: Bearer <token>"
+```
+
+- El archivo tiene las mismas filas, orden y totales que la consulta, con las mismas validaciones y permisos.
+- Es la única respuesta que no usa `ResponseRest`: un `200` devuelve el archivo. Los errores siguen llegando en JSON.
+- Las fechas van en formato dd/mm/aaaa, con la hora del hotel, y los montos en USD con dos decimales. En Excel son fechas y números reales.
+- El archivo se genera en memoria y no se guarda en el servidor.
+- En el PDF, los caracteres que no son latinos, griegos ni cirílicos (por ejemplo, los chinos) se ven como `?`. El Excel los conserva.
+
 ## Antes de cobrar o registrar gastos: reglas contables
 
 Los pagos y anticipos se rechazan con `422` mientras no exista una regla contable `PAGO`. Después de crear el plan de cuentas, registra una regla por forma de pago, o una sola sin `formaPago` que sirva para todas:
@@ -321,6 +337,9 @@ Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimien
 | GET | `/api/v1/reportes/libro-diario` | Libro diario de `desde` a `hasta`, con totales de debe y haber | ADMINISTRADOR, GERENTE, CONTADOR |
 | GET | `/api/v1/reportes/huespedes` | Huéspedes con check-in de `desde` a `hasta` | ADMINISTRADOR, GERENTE |
 | GET | `/api/v1/reportes/ocupacion` | Ocupación de `desde` a `hasta`; `agrupacion` es `DIARIA` o `MENSUAL` | ADMINISTRADOR, GERENTE |
+| GET | `/api/v1/reportes/libro-diario/exportacion` | Descargar el libro diario; `formato` es `PDF` o `XLSX` | ADMINISTRADOR, GERENTE, CONTADOR |
+| GET | `/api/v1/reportes/huespedes/exportacion` | Descargar el registro de huéspedes | ADMINISTRADOR, GERENTE |
+| GET | `/api/v1/reportes/ocupacion/exportacion` | Descargar el registro de ocupación | ADMINISTRADOR, GERENTE |
 
 Reglas que aplican hoy:
 
