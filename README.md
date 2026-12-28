@@ -77,16 +77,16 @@ Primero se construyó la base del backend:
 - **Cuentas y reglas contables:** plan de cuentas jerárquico y reglas que definen las cuentas del debe y del haber por operación (RF-03).
 - **Clientes:** registro con validación de cédula y RUC, búsqueda, edición, consentimiento y solicitudes sobre datos personales (RF-05, RF-06, RF-08).
 - **Habitaciones:** tipos de habitación, habitaciones con su mantenimiento y tarifas por temporada (RF-09).
-- **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12). Las reservas se crean `PENDIENTE`; los pagos llegan con el módulo siguiente.
+- **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12).
+- **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Pagos con ingreso y asiento contable | RF-21, RF-23, RF-25 |
 | Ciclo de la reserva: modificación, cancelación, check-in y check-out | RF-14, RF-15, RF-17, RF-18 |
 | Facturación electrónica | RF-19, RF-20 |
-| Gastos | RF-24, RF-25 |
+| Gastos con su asiento contable | RF-24, RF-25 |
 | Reportes: libro diario, huéspedes y ocupación | RF-26, RF-27, RF-28 |
 | No-show, historial, correo, nota de crédito y exportación | RF-16, RF-07, RF-13, RF-22, RF-29 |
 
@@ -133,6 +133,17 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 ./mvnw test              # pruebas; las de integración necesitan Docker en ejecución
 ```
 
+## Antes de cobrar: reglas contables
+
+Los pagos y anticipos se rechazan con `422` mientras no exista una regla contable `PAGO`. Después de crear el plan de cuentas, registra una regla por forma de pago, o una sola sin `formaPago` que sirva para todas:
+
+```json
+POST /api/v1/reglas-contables
+{ "operacion": "PAGO", "formaPago": "EFECTIVO", "cuentaDebeCodigo": "1.1.01", "cuentaHaberCodigo": "4.1.01" }
+```
+
+Las cuentas son de ejemplo: ambas deben existir, estar activas y ser de movimiento.
+
 ## Cómo probar la API
 
 1. Abre Swagger UI en <http://localhost:8080/swagger-ui.html>. La especificación OpenAPI está en <http://localhost:8080/v3/api-docs>.
@@ -173,7 +184,7 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | GET | `/api/v1/cuentas-contables/{codigo}/subcuentas` | Listar las subcuentas directas (paginado) | ADMINISTRADOR, CONTADOR |
 | PUT | `/api/v1/cuentas-contables/{codigo}` | Editar cuenta contable; el código no cambia | ADMINISTRADOR, CONTADOR |
 | PATCH | `/api/v1/cuentas-contables/{codigo}/activacion` | Activar o desactivar cuenta contable | ADMINISTRADOR, CONTADOR |
-| DELETE | `/api/v1/cuentas-contables/{codigo}` | Eliminar una cuenta sin subcuentas ni reglas contables | ADMINISTRADOR, CONTADOR |
+| DELETE | `/api/v1/cuentas-contables/{codigo}` | Eliminar una cuenta sin subcuentas, reglas contables ni movimientos | ADMINISTRADOR, CONTADOR |
 | POST | `/api/v1/reglas-contables` | Crear regla contable | ADMINISTRADOR, CONTADOR |
 | GET | `/api/v1/reglas-contables` | Listar reglas contables (paginado) | ADMINISTRADOR, CONTADOR |
 | GET | `/api/v1/reglas-contables/{id}` | Consultar regla contable | ADMINISTRADOR, CONTADOR |
@@ -199,9 +210,11 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | GET | `/api/v1/tarifas/{id}` | Consultar tarifa | ADMINISTRADOR, RECEPCIONISTA |
 | PUT | `/api/v1/tarifas/{id}` | Editar tarifa | ADMINISTRADOR |
 | GET | `/api/v1/disponibilidad` | Habitaciones libres (paginado) para `llegada`, `salida` y `huespedes`, con precio por noche, IVA y total | ADMINISTRADOR, RECEPCIONISTA |
-| POST | `/api/v1/reservas` | Crear reserva | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/reservas` | Crear reserva, con `anticipo` opcional | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/reservas` | Listar reservas (paginado); filtros `desde`, `hasta` y `estado` | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | GET | `/api/v1/reservas/{id}` | Consultar reserva | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| POST | `/api/v1/reservas/{id}/pagos` | Registrar un pago; devuelve el saldo actualizado | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/reservas/{id}/pagos` | Listar los pagos de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 
 Reglas que aplican hoy:
 
@@ -223,4 +236,9 @@ Reglas que aplican hoy:
 - Cada noche conserva el precio de la tarifa vigente en su fecha. Sin tarifa para todas las noches no se puede reservar.
 - Una reserva tiene al menos un adulto, y sus huéspedes no superan la capacidad de las habitaciones elegidas.
 - El total incluye IVA, con redondeo a 2 decimales (mitad hacia arriba).
+- Los pagos de una reserva no superan su total con IVA, y solo se aceptan si está `PENDIENTE`, `CONFIRMADA` o `EN_CURSO`. Un pago no se edita ni se elimina.
+- Una reserva `PENDIENTE` pasa a `CONFIRMADA` cuando sus pagos alcanzan el porcentaje de anticipo de los parámetros con los que se creó.
+- Cada pago genera un ingreso y un asiento cuadrado de dos líneas. Si algo falla, no se guarda nada; tampoco la reserva, si el pago era su anticipo.
+- El asiento usa la regla `PAGO` de la forma de pago; si no hay, la regla `PAGO` sin forma de pago. Debe haber exactamente una.
+- Una cuenta contable con movimientos no se puede eliminar ni dejar de ser de movimiento.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
