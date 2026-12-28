@@ -76,12 +76,12 @@ Primero se construyó la base del backend:
 - **Usuarios y parámetros:** login con JWT, gestión de usuarios con bloqueo tras 5 intentos fallidos, parámetros del hotel versionados y bitácora de operaciones (RF-01, RF-02, RF-04).
 - **Cuentas y reglas contables:** plan de cuentas jerárquico y reglas que definen las cuentas del debe y del haber por operación (RF-03).
 - **Clientes:** registro con validación de cédula y RUC, búsqueda, edición, consentimiento y solicitudes sobre datos personales (RF-05, RF-06, RF-08).
+- **Habitaciones:** tipos de habitación, habitaciones con su mantenimiento y tarifas por temporada (RF-09).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Habitaciones, tipos y tarifas | RF-09 |
 | Disponibilidad y reservas | RF-10, RF-11, RF-12 |
 | Pagos con ingreso y asiento contable | RF-21, RF-23, RF-25 |
 | Ciclo de la reserva: modificación, cancelación, check-in y check-out | RF-14, RF-15, RF-17, RF-18 |
@@ -185,6 +185,19 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | POST | `/api/v1/clientes/{id}/solicitudes-datos` | Registrar una solicitud de eliminación o rectificación de datos | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/clientes/{id}/solicitudes-datos` | Listar las solicitudes del cliente (paginado) | ADMINISTRADOR, RECEPCIONISTA |
 | PATCH | `/api/v1/clientes/{id}/solicitudes-datos/{solicitudId}/atencion` | Marcar una solicitud como atendida | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/tipos-habitacion` | Crear tipo de habitación | ADMINISTRADOR |
+| GET | `/api/v1/tipos-habitacion` | Listar tipos de habitación (paginado) | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/tipos-habitacion/{id}` | Consultar tipo de habitación | ADMINISTRADOR, RECEPCIONISTA |
+| PUT | `/api/v1/tipos-habitacion/{id}` | Editar tipo de habitación | ADMINISTRADOR |
+| POST | `/api/v1/habitaciones` | Crear habitación | ADMINISTRADOR |
+| GET | `/api/v1/habitaciones` | Listar habitaciones (paginado); filtros `tipoId` y `estado` | ADMINISTRADOR, RECEPCIONISTA, AMA_DE_LLAVES |
+| GET | `/api/v1/habitaciones/{id}` | Consultar habitación | ADMINISTRADOR, RECEPCIONISTA, AMA_DE_LLAVES |
+| PUT | `/api/v1/habitaciones/{id}` | Editar habitación | ADMINISTRADOR |
+| PATCH | `/api/v1/habitaciones/{id}/mantenimiento` | Iniciar o terminar el mantenimiento | ADMINISTRADOR |
+| POST | `/api/v1/tarifas` | Crear tarifa | ADMINISTRADOR |
+| GET | `/api/v1/tarifas` | Listar tarifas (paginado); filtro `tipoId` | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/tarifas/{id}` | Consultar tarifa | ADMINISTRADOR, RECEPCIONISTA |
+| PUT | `/api/v1/tarifas/{id}` | Editar tarifa | ADMINISTRADOR |
 
 Reglas que aplican hoy:
 
@@ -199,4 +212,7 @@ Reglas que aplican hoy:
 - La identificación de cada cliente es única; la cédula y el RUC deben tener un dígito verificador válido.
 - No se guarda un cliente sin su consentimiento para el tratamiento de datos personales.
 - Una solicitud de eliminación de datos solo se registra: no borra ni anonimiza al cliente.
+- El nombre de cada tipo de habitación (sin distinguir mayúsculas) y el número de cada habitación son únicos.
+- Dos tarifas del mismo tipo de habitación no pueden compartir ningún día. El precio no incluye IVA.
+- Una habitación se crea `DISPONIBLE`, y solo desde ese estado puede pasar a `MANTENIMIENTO`.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
