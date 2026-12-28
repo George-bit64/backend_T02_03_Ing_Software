@@ -80,6 +80,7 @@ Primero se construyó la base del backend:
 - **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12).
 - **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
 - **Ciclo de la reserva:** modificación, cancelación con penalidad, check-in con registro de huéspedes, check-out y limpieza de habitaciones (RF-14, RF-15, RF-17, RF-18).
+- **No-show:** marca automática de las reservas confirmadas sin check-in y liberación de sus habitaciones (RF-16).
 - **Facturación:** emisión de facturas con cálculo de IVA, numeración consecutiva, envío y reintentos (RF-20 y RF-19 en parte). **El SRI es simulado**; ver [Facturación: SRI simulado](#facturación-sri-simulado).
 - **Gastos:** registro y consulta de gastos operativos, cada uno con su asiento contable (RF-24, RF-25).
 - **Reportes:** libro diario, registro de huéspedes y registro de ocupación diario o mensual (RF-26, RF-27, RF-28).
@@ -89,7 +90,7 @@ Primero se construyó la base del backend:
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| No-show, historial, correo, nota de crédito y exportación | RF-16, RF-07, RF-13, RF-22, RF-29 |
+| Historial, correo, nota de crédito y exportación | RF-07, RF-13, RF-22, RF-29 |
 
 ## Cómo ejecutar
 
@@ -280,6 +281,7 @@ Reglas que aplican hoy:
 - Una cancelación con menos horas de anticipación que las permitidas genera una penalidad sobre lo pagado, según los parámetros de la reserva. No hay devoluciones.
 - El check-in se admite desde las 00:00 de la fecha de llegada hasta la hora de check-out del día siguiente, inclusive, según los parámetros de la reserva. Llegar de madrugada no cambia las fechas, las noches ni el total.
 - El check-in exige la reserva `CONFIRMADA`, las habitaciones `DISPONIBLE` y exactamente un huésped titular.
+- Una reserva `CONFIRMADA` sin check-in pasa a `NO_SHOW` cuando termina ese plazo, y sus habitaciones quedan libres para otras reservas. Lo hace una tarea al arrancar la aplicación y cada 5 minutos. No genera penalidad, devolución ni asiento, y los pagos se conservan. Las `PENDIENTE` no vencen: hay que cancelarlas.
 - El check-out exige saldo cero, o la autorización de un Gerente o Administrador. Un saldo autorizado ya no se puede cobrar después.
 - Solo se factura una reserva `FINALIZADA`, y cada una tiene como máximo una factura vigente. Tras un rechazo se puede emitir otra, con un número nuevo.
 - La factura sale a nombre del cliente de la reserva, de otro cliente o de consumidor final; en este último caso, el total no puede superar el máximo de los parámetros de la reserva.
