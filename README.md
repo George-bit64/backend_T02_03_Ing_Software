@@ -77,12 +77,12 @@ Primero se construyó la base del backend:
 - **Cuentas y reglas contables:** plan de cuentas jerárquico y reglas que definen las cuentas del debe y del haber por operación (RF-03).
 - **Clientes:** registro con validación de cédula y RUC, búsqueda, edición, consentimiento y solicitudes sobre datos personales (RF-05, RF-06, RF-08).
 - **Habitaciones:** tipos de habitación, habitaciones con su mantenimiento y tarifas por temporada (RF-09).
+- **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12). Las reservas se crean `PENDIENTE`; los pagos llegan con el módulo siguiente.
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Disponibilidad y reservas | RF-10, RF-11, RF-12 |
 | Pagos con ingreso y asiento contable | RF-21, RF-23, RF-25 |
 | Ciclo de la reserva: modificación, cancelación, check-in y check-out | RF-14, RF-15, RF-17, RF-18 |
 | Facturación electrónica | RF-19, RF-20 |
@@ -198,6 +198,10 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | GET | `/api/v1/tarifas` | Listar tarifas (paginado); filtro `tipoId` | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/tarifas/{id}` | Consultar tarifa | ADMINISTRADOR, RECEPCIONISTA |
 | PUT | `/api/v1/tarifas/{id}` | Editar tarifa | ADMINISTRADOR |
+| GET | `/api/v1/disponibilidad` | Habitaciones libres (paginado) para `llegada`, `salida` y `huespedes`, con precio por noche, IVA y total | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/reservas` | Crear reserva | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/reservas` | Listar reservas (paginado); filtros `desde`, `hasta` y `estado` | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| GET | `/api/v1/reservas/{id}` | Consultar reserva | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 
 Reglas que aplican hoy:
 
@@ -215,4 +219,8 @@ Reglas que aplican hoy:
 - El nombre de cada tipo de habitación (sin distinguir mayúsculas) y el número de cada habitación son únicos.
 - Dos tarifas del mismo tipo de habitación no pueden compartir ningún día. El precio no incluye IVA.
 - Una habitación se crea `DISPONIBLE`, y solo desde ese estado puede pasar a `MANTENIMIENTO`.
+- Una habitación no puede estar en dos reservas con noches en común, ni siquiera si se crean a la vez; el día de salida de una puede ser el de llegada de otra.
+- Cada noche conserva el precio de la tarifa vigente en su fecha. Sin tarifa para todas las noches no se puede reservar.
+- Una reserva tiene al menos un adulto, y sus huéspedes no superan la capacidad de las habitaciones elegidas.
+- El total incluye IVA, con redondeo a 2 decimales (mitad hacia arriba).
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
