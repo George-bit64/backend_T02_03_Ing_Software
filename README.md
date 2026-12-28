@@ -275,7 +275,8 @@ Reglas que aplican hoy:
 - Una cuenta contable con movimientos no se puede eliminar, cambiar de tipo ni dejar de ser de movimiento.
 - Una reserva solo se modifica o cancela si está `PENDIENTE` o `CONFIRMADA`. Al modificarla se recalculan todas sus noches con las tarifas actuales, y el nuevo total no puede ser menor que lo pagado.
 - Una cancelación con menos horas de anticipación que las permitidas genera una penalidad sobre lo pagado, según los parámetros de la reserva. No hay devoluciones.
-- El check-in se hace en la fecha de llegada, con la reserva `CONFIRMADA`, las habitaciones `DISPONIBLE` y exactamente un huésped titular.
+- El check-in se admite desde las 00:00 de la fecha de llegada hasta la hora de check-out del día siguiente, inclusive, según los parámetros de la reserva. Llegar de madrugada no cambia las fechas, las noches ni el total.
+- El check-in exige la reserva `CONFIRMADA`, las habitaciones `DISPONIBLE` y exactamente un huésped titular.
 - El check-out exige saldo cero, o la autorización de un Gerente o Administrador. Un saldo autorizado ya no se puede cobrar después.
 - Solo se factura una reserva `FINALIZADA`, y cada una tiene como máximo una factura vigente. Tras un rechazo se puede emitir otra, con un número nuevo.
 - La factura sale a nombre del cliente de la reserva, de otro cliente o de consumidor final; en este último caso, el total no puede superar el máximo de los parámetros de la reserva.
