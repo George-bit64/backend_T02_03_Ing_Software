@@ -76,6 +76,7 @@ Primero se construyó la base del backend:
 - **Usuarios y parámetros:** login con JWT, gestión de usuarios con bloqueo tras 5 intentos fallidos, parámetros del hotel versionados y bitácora de operaciones (RF-01, RF-02, RF-04).
 - **Cuentas y reglas contables:** plan de cuentas jerárquico y reglas que definen las cuentas del debe y del haber por operación (RF-03).
 - **Clientes:** registro con validación de cédula y RUC, búsqueda, edición, consentimiento y solicitudes sobre datos personales (RF-05, RF-06, RF-08).
+- **Historial del cliente:** todas sus reservas, con su valor facturado y los totales (RF-07).
 - **Habitaciones:** tipos de habitación, habitaciones con su mantenimiento y tarifas por temporada (RF-09).
 - **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12).
 - **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
@@ -90,7 +91,7 @@ Primero se construyó la base del backend:
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| Historial, correo, nota de crédito y exportación | RF-07, RF-13, RF-22, RF-29 |
+| Correo, nota de crédito y exportación | RF-13, RF-22, RF-29 |
 
 ## Cómo ejecutar
 
@@ -214,6 +215,7 @@ Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimien
 | GET | `/api/v1/clientes` | Listar clientes (paginado); `busqueda` filtra por parte de la identificación o de los nombres o razón social, sin distinguir mayúsculas ni tildes | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/clientes/{id}` | Consultar cliente | ADMINISTRADOR, RECEPCIONISTA |
 | PUT | `/api/v1/clientes/{id}` | Editar cliente | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/clientes/{id}/historial` | Historial de reservas (paginado), con totales de reservas, No-show y valor facturado | ADMINISTRADOR, GERENTE, RECEPCIONISTA |
 | POST | `/api/v1/clientes/{id}/solicitudes-datos` | Registrar una solicitud de eliminación o rectificación de datos | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/clientes/{id}/solicitudes-datos` | Listar las solicitudes del cliente (paginado) | ADMINISTRADOR, RECEPCIONISTA |
 | PATCH | `/api/v1/clientes/{id}/solicitudes-datos/{solicitudId}/atencion` | Marcar una solicitud como atendida | ADMINISTRADOR, RECEPCIONISTA |
@@ -265,6 +267,7 @@ Reglas que aplican hoy:
 - La identificación de cada cliente es única; la cédula y el RUC deben tener un dígito verificador válido.
 - No se guarda un cliente sin su consentimiento para el tratamiento de datos personales.
 - Una solicitud de eliminación de datos solo se registra: no borra ni anonimiza al cliente.
+- El historial de un cliente incluye sus reservas en cualquier estado, de la llegada más reciente a la más antigua. El valor facturado es el de la factura `AUTORIZADA` de cada reserva, aunque esté a otro nombre; sin ella, `0.00`. Los totales son los de todo el historial, no los de la página.
 - El nombre de cada tipo de habitación (sin distinguir mayúsculas) y el número de cada habitación son únicos.
 - Dos tarifas del mismo tipo de habitación no pueden compartir ningún día. El precio no incluye IVA.
 - Una habitación se crea `DISPONIBLE`, y solo desde ese estado puede pasar a `MANTENIMIENTO`.
