@@ -2,6 +2,7 @@ package ec.edu.ups.sgrh.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -59,6 +60,16 @@ public class SecurityConfig {
                         // Clientes y solicitudes de datos: Administrador y Recepcionista (SRS 2.7, RF-05, RF-08).
                         .requestMatchers("/api/v1/clientes", "/api/v1/clientes/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
+                        // Habitaciones, tipos y tarifas (RF-09): consulta por perfil; el resto, solo Administrador.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/habitaciones", "/api/v1/habitaciones/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "AMA_DE_LLAVES")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
+                                "/api/v1/tarifas", "/api/v1/tarifas/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
+                        .requestMatchers("/api/v1/habitaciones", "/api/v1/habitaciones/**",
+                                "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
+                                "/api/v1/tarifas", "/api/v1/tarifas/**")
+                        .hasRole("ADMINISTRADOR")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

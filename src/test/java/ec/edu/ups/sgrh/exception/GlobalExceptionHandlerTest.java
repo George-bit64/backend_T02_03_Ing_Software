@@ -3,6 +3,7 @@ package ec.edu.ups.sgrh.exception;
 import ec.edu.ups.sgrh.response.ErrorRest;
 import ec.edu.ups.sgrh.response.ResponseRest;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -51,6 +52,14 @@ class GlobalExceptionHandlerTest {
         ErrorRest e = unicoError(r);
         assertEquals(MensajesError.REGISTRO_EN_CONFLICTO, e.getMensaje());
         assertFalse(e.getMensaje().contains("uk_cliente"));
+    }
+
+    @Test
+    void interbloqueoEsConflicto() {
+        var r = handler.manejarBloqueo(new CannotAcquireLockException("detalle interno",
+                new SQLException("deadlock detected", "40P01")));
+        assertEquals(409, r.getStatusCode().value());
+        assertEquals(MensajesError.OPERACION_SIMULTANEA, r.getBody().getErrors().getFirst().getMensaje());
     }
 
     @Test

@@ -22,6 +22,9 @@ public final class MensajesError {
     public static final String REGISTRO_SUPERPUESTO = "El registro se superpone con otro existente";
     public static final String REGISTRO_EN_CONFLICTO = "El registro entra en conflicto con datos existentes";
 
+    public static final String OPERACION_SIMULTANEA =
+            "Otra operación simultánea usa los mismos datos. Intente nuevamente";
+
     private MensajesError() {
     }
 }

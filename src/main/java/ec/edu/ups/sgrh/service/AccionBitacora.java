@@ -10,6 +10,8 @@ public final class AccionBitacora {
     public static final String ELIMINAR = "ELIMINAR";
     public static final String ACTIVAR = "ACTIVAR";
     public static final String DESACTIVAR = "DESACTIVAR";
+    public static final String INICIAR_MANTENIMIENTO = "INICIAR_MANTENIMIENTO";
+    public static final String TERMINAR_MANTENIMIENTO = "TERMINAR_MANTENIMIENTO";
     public static final String DESBLOQUEAR = "DESBLOQUEAR";
     /** Bloqueo automático tras 5 intentos fallidos; lo firma el usuario sistema (P-10). */
     public static final String BLOQUEAR = "BLOQUEAR";

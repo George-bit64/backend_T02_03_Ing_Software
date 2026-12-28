@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -172,6 +173,16 @@ public class GlobalExceptionHandler {
         }
         LOG.warn("Violación de integridad de datos (SQLSTATE {})", sqlState(ex));
         return responder(HttpStatus.CONFLICT, new ErrorRest(409, mensaje));
+    }
+
+    /**
+     * Interbloqueo o bloqueo no obtenido. PostgreSQL puede resolver así dos altas simultáneas que
+     * chocan en una restricción de exclusión: cancela una con 40P01 en lugar de 23P01.
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ResponseRest<Object>> manejarBloqueo(PessimisticLockingFailureException ex) {
+        LOG.warn("Operaciones simultáneas en conflicto (SQLSTATE {})", sqlState(ex));
+        return responder(HttpStatus.CONFLICT, new ErrorRest(409, MensajesError.OPERACION_SIMULTANEA));
     }
 
     // ---------- Otras excepciones HTTP de Spring (ErrorResponse) ----------
