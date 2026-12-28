@@ -273,6 +273,7 @@ Reglas que aplican hoy:
 - Una reserva tiene al menos un adulto, y sus huéspedes no superan la capacidad de las habitaciones elegidas.
 - El total incluye IVA, con redondeo a 2 decimales (mitad hacia arriba).
 - Los pagos de una reserva no superan su total con IVA, y solo se aceptan si está `PENDIENTE`, `CONFIRMADA` o `EN_CURSO`. Un pago no se edita ni se elimina.
+- Una reserva `PENDIENTE` o `CONFIRMADA` con el plazo de check-in vencido no admite pagos (`409`). Si sigue `PENDIENTE`, se pueden cambiar sus fechas antes de cobrar.
 - Una reserva `PENDIENTE` pasa a `CONFIRMADA` cuando sus pagos alcanzan el porcentaje de anticipo de los parámetros con los que se creó.
 - Cada pago genera un ingreso y un asiento cuadrado de dos líneas. Si algo falla, no se guarda nada; tampoco la reserva, si el pago era su anticipo.
 - El asiento usa la regla `PAGO` de la forma de pago; si no hay, la regla `PAGO` sin forma de pago. Debe haber exactamente una.
