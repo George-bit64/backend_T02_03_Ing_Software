@@ -26,9 +26,13 @@ public final class AccionBitacora {
     public static final String AUTORIZAR = "AUTORIZAR";
     public static final String RECHAZAR = "RECHAZAR";
     public static final String DEJAR_PENDIENTE_ENVIO = "DEJAR_PENDIENTE_ENVIO";
-    /** 24 horas sin respuesta del SRI. */
+    /** Se agotaron los intentos de envío de una factura (24 horas) o de un correo (60 intentos). */
     public static final String AGOTAR_ENVIO = "AGOTAR_ENVIO";
     public static final String REENVIAR = "REENVIAR";
+    /** El servidor de correo aceptó una confirmación (RF-13). */
+    public static final String ENVIAR = "ENVIAR";
+    /** Confirmación sin enviar porque la reserva ya estaba CANCELADA o NO_SHOW (RF-13). */
+    public static final String DESCARTAR = "DESCARTAR";
     public static final String DESBLOQUEAR = "DESBLOQUEAR";
     /** Bloqueo automático tras 5 intentos fallidos; lo firma el usuario sistema (P-10). */
     public static final String BLOQUEAR = "BLOQUEAR";

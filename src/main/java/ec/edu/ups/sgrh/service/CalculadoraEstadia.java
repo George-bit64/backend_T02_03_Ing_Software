@@ -80,6 +80,13 @@ final class CalculadoraEstadia {
         return ahora.isAfter(limiteCheckIn(reserva));
     }
 
+    /** Último instante para cancelar sin penalidad, con los parámetros de la reserva (RF-15). */
+    static OffsetDateTime limiteSinPenalidad(Reserva reserva) {
+        ParametroHotel parametro = reserva.getParametro();
+        return reserva.getFechaLlegada().atTime(parametro.getHoraCheckIn()).atZone(ZONA_HOTEL)
+                .toOffsetDateTime().minusHours(parametro.getHorasSinPenalidad());
+    }
+
     /** Indica si todas las noches de la estadía tienen precio. */
     static boolean estaCompleta(SortedMap<LocalDate, BigDecimal> precios, LocalDate salida) {
         return !precios.isEmpty() && precios.lastKey().plusDays(1).equals(salida);

@@ -60,8 +60,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
-
 @Service
 public class ReservaServiceImpl implements ReservaService {
 
@@ -86,6 +84,7 @@ public class ReservaServiceImpl implements ReservaService {
     private final ParametroHotelRepository parametroHotelRepository;
     private final PagoRepository pagoRepository;
     private final PagoService pagoService;
+    private final ConfirmacionReservaService confirmacion;
     private final CancelacionRepository cancelacionRepository;
     private final RegistroBitacoraService bitacora;
     private final TransactionTemplate transaccion;
@@ -101,6 +100,7 @@ public class ReservaServiceImpl implements ReservaService {
                               UsuarioRepository usuarioRepository,
                               ParametroHotelRepository parametroHotelRepository,
                               PagoRepository pagoRepository, PagoService pagoService,
+                              ConfirmacionReservaService confirmacion,
                               CancelacionRepository cancelacionRepository,
                               RegistroBitacoraService bitacora, PlatformTransactionManager transacciones,
                               Clock clock) {
@@ -114,6 +114,7 @@ public class ReservaServiceImpl implements ReservaService {
         this.parametroHotelRepository = parametroHotelRepository;
         this.pagoRepository = pagoRepository;
         this.pagoService = pagoService;
+        this.confirmacion = confirmacion;
         this.cancelacionRepository = cancelacionRepository;
         this.bitacora = bitacora;
         this.transaccion = new TransactionTemplate(transacciones);
@@ -253,8 +254,7 @@ public class ReservaServiceImpl implements ReservaService {
         }
         // Sin pagos no se confirma, ni siquiera con un anticipo del 0 %: igual que al crearla.
         if (alcanza && pagado.signum() > 0) {
-            reserva.setEstado(EstadoReserva.CONFIRMADA);
-            bitacora.registrar(actorId, AccionBitacora.CONFIRMAR, ENTIDAD, reserva.getId().toString());
+            confirmacion.confirmar(reserva, actorId);
         }
         return null;
     }
@@ -323,10 +323,7 @@ public class ReservaServiceImpl implements ReservaService {
 
     /** Faltan menos de {@code horasSinPenalidad} para el check-in; con las horas justas no hay penalidad. */
     private static boolean fueraDePlazo(Reserva reserva, OffsetDateTime ahora) {
-        ParametroHotel parametro = reserva.getParametro();
-        OffsetDateTime limite = reserva.getFechaLlegada().atTime(parametro.getHoraCheckIn()).atZone(ZONA_HOTEL)
-                .toOffsetDateTime().minusHours(parametro.getHorasSinPenalidad());
-        return ahora.isAfter(limite);
+        return ahora.isAfter(CalculadoraEstadia.limiteSinPenalidad(reserva));
     }
 
     /** Bloquea la reserva antes que sus habitaciones, igual que los pagos y el check-in. */

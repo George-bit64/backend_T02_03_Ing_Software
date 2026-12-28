@@ -10,6 +10,7 @@ import ec.edu.ups.sgrh.model.EstadoHabitacion;
 import ec.edu.ups.sgrh.model.EstadoReserva;
 import ec.edu.ups.sgrh.model.FormaPago;
 import ec.edu.ups.sgrh.model.Habitacion;
+import ec.edu.ups.sgrh.model.NotificacionCorreo;
 import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.Tarifa;
@@ -17,6 +18,7 @@ import ec.edu.ups.sgrh.model.TipoHabitacion;
 import ec.edu.ups.sgrh.repository.CancelacionRepository;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
+import ec.edu.ups.sgrh.repository.NotificacionCorreoRepository;
 import ec.edu.ups.sgrh.repository.PagoRepository;
 import ec.edu.ups.sgrh.repository.ParametroHotelRepository;
 import ec.edu.ups.sgrh.repository.ReservaHabitacionRepository;
@@ -89,6 +91,7 @@ class ReservaServiceImplTest {
     private PagoService pagoService;
     private final CancelacionRepository cancelaciones = mock(CancelacionRepository.class);
     private RegistroBitacoraService bitacora;
+    private final NotificacionCorreoRepository notificaciones = mock(NotificacionCorreoRepository.class);
     private ReservaServiceImpl service;
     private Habitacion h1;
     private Habitacion h2;
@@ -104,10 +107,16 @@ class ReservaServiceImplTest {
         pagos = mock(PagoRepository.class);
         pagoService = mock(PagoService.class);
         bitacora = mock(RegistroBitacoraService.class);
+        when(notificaciones.save(any())).thenAnswer(inv -> {
+            NotificacionCorreo n = inv.getArgument(0);
+            n.setId(UUID.randomUUID());
+            return n;
+        });
+        ConfirmacionReservaService confirmacion = new ConfirmacionReservaServiceImpl(notificaciones, bitacora);
         ClienteRepository clientes = mock(ClienteRepository.class);
         service = new ReservaServiceImpl(repo, asignadas, habitaciones, mock(TipoHabitacionRepository.class), tarifas,
-                clientes, mock(UsuarioRepository.class), parametros, pagos, pagoService, cancelaciones, bitacora,
-                mock(PlatformTransactionManager.class), RELOJ);
+                clientes, mock(UsuarioRepository.class), parametros, pagos, pagoService, confirmacion, cancelaciones,
+                bitacora, mock(PlatformTransactionManager.class), RELOJ);
 
         Cliente cliente = new Cliente();
         cliente.setId(clienteId);
@@ -348,6 +357,7 @@ class ReservaServiceImplTest {
         ReservaResponse res = service.modificar(r.getId(), cambio(3), actor);
         assertEquals("CONFIRMADA", res.estado());
         assertTrue(res.aviso().contains("51.75"), res.aviso());
+        verifyNoInteractions(notificaciones);
     }
 
     @Test
@@ -357,6 +367,7 @@ class ReservaServiceImplTest {
         assertEquals("CONFIRMADA", res.estado());
         assertNull(res.aviso());
         verify(bitacora).registrar(actor, AccionBitacora.CONFIRMAR, "Reserva", r.getId().toString());
+        verify(notificaciones).save(any());
     }
 
     @Test

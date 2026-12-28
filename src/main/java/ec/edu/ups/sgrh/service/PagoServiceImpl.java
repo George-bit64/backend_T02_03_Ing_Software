@@ -38,18 +38,20 @@ public class PagoServiceImpl implements PagoService {
     private final ReservaHabitacionRepository reservaHabitacionRepository;
     private final UsuarioRepository usuarioRepository;
     private final ContabilidadService contabilidad;
+    private final ConfirmacionReservaService confirmacion;
     private final RegistroBitacoraService bitacora;
     private final Clock clock;
 
     public PagoServiceImpl(PagoRepository pagoRepository, ReservaRepository reservaRepository,
                            ReservaHabitacionRepository reservaHabitacionRepository,
                            UsuarioRepository usuarioRepository, ContabilidadService contabilidad,
-                           RegistroBitacoraService bitacora, Clock clock) {
+                           ConfirmacionReservaService confirmacion, RegistroBitacoraService bitacora, Clock clock) {
         this.pagoRepository = pagoRepository;
         this.reservaRepository = reservaRepository;
         this.reservaHabitacionRepository = reservaHabitacionRepository;
         this.usuarioRepository = usuarioRepository;
         this.contabilidad = contabilidad;
+        this.confirmacion = confirmacion;
         this.bitacora = bitacora;
         this.clock = clock;
     }
@@ -115,9 +117,7 @@ public class PagoServiceImpl implements PagoService {
     private void confirmarSiAlcanzaAnticipo(Reserva reserva, BigDecimal total, BigDecimal pagado, UUID actorId) {
         BigDecimal minimo = CalculadoraEstadia.anticipoMinimo(total, reserva.getParametro());
         if (reserva.getEstado() == EstadoReserva.PENDIENTE && pagado.compareTo(minimo) >= 0) {
-            reserva.setEstado(EstadoReserva.CONFIRMADA);
-            bitacora.registrar(actorId, AccionBitacora.CONFIRMAR, ReservaServiceImpl.ENTIDAD,
-                    reserva.getId().toString());
+            confirmacion.confirmar(reserva, actorId);
         }
     }
 

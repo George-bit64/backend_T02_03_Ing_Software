@@ -6,9 +6,11 @@ import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.EstadoReserva;
 import ec.edu.ups.sgrh.model.FormaPago;
 import ec.edu.ups.sgrh.model.Pago;
+import ec.edu.ups.sgrh.model.NotificacionCorreo;
 import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.Usuario;
+import ec.edu.ups.sgrh.repository.NotificacionCorreoRepository;
 import ec.edu.ups.sgrh.repository.PagoRepository;
 import ec.edu.ups.sgrh.repository.ReservaHabitacionRepository;
 import ec.edu.ups.sgrh.repository.ReservaRepository;
@@ -60,6 +62,7 @@ class PagoServiceImplTest {
     private ReservaRepository reservas;
     private ContabilidadService contabilidad;
     private RegistroBitacoraService bitacora;
+    private final NotificacionCorreoRepository notificaciones = mock(NotificacionCorreoRepository.class);
     private PagoServiceImpl service;
 
     @BeforeEach
@@ -68,9 +71,16 @@ class PagoServiceImplTest {
         reservas = mock(ReservaRepository.class);
         contabilidad = mock(ContabilidadService.class);
         bitacora = mock(RegistroBitacoraService.class);
+        when(notificaciones.save(any())).thenAnswer(inv -> {
+            NotificacionCorreo n = inv.getArgument(0);
+            n.setId(UUID.randomUUID());
+            return n;
+        });
+        ConfirmacionReservaService confirmacion = new ConfirmacionReservaServiceImpl(notificaciones, bitacora);
         ReservaHabitacionRepository habitaciones = mock(ReservaHabitacionRepository.class);
         UsuarioRepository usuarios = mock(UsuarioRepository.class);
-        service = new PagoServiceImpl(pagos, reservas, habitaciones, usuarios, contabilidad, bitacora, RELOJ);
+        service = new PagoServiceImpl(pagos, reservas, habitaciones, usuarios, contabilidad, confirmacion, bitacora,
+                RELOJ);
 
         ParametroHotel parametro = new ParametroHotel();
         parametro.setPorcentajeIva(new BigDecimal("15.00"));
@@ -121,6 +131,7 @@ class PagoServiceImplTest {
         verify(bitacora).registrar(actor, AccionBitacora.CREAR, "Pago", r.id().toString());
         verify(bitacora, "CONFIRMADA".equals(estado) ? times(1) : never())
                 .registrar(actor, AccionBitacora.CONFIRMAR, "Reserva", reservaId.toString());
+        verify(notificaciones, "CONFIRMADA".equals(estado) ? times(1) : never()).save(any());
     }
 
     @ParameterizedTest
@@ -129,6 +140,7 @@ class PagoServiceImplTest {
         reserva.setEstado(estado);
         assertEquals(estado.name(), pagar("38.35").estadoReserva());
         verify(bitacora, never()).registrar(any(), eq(AccionBitacora.CONFIRMAR), any(), any());
+        verifyNoInteractions(notificaciones);
     }
 
     @ParameterizedTest

@@ -75,6 +75,10 @@ public class SecurityConfig {
                                 "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
                                 "/api/v1/tarifas", "/api/v1/tarifas/**")
                         .hasRole("ADMINISTRADOR")
+                        // Correos de confirmación (RF-13): el Contador no los consulta, aunque sí las reservas.
+                        .requestMatchers("/api/v1/reservas/*/notificaciones",
+                                "/api/v1/notificaciones", "/api/v1/notificaciones/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
                         // Disponibilidad, reservas, pagos y facturas (RF-10, RF-11, RF-19, RF-21): el Contador solo consulta.
                         .requestMatchers(HttpMethod.GET, "/api/v1/reservas", "/api/v1/reservas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
