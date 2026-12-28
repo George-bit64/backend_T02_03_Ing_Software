@@ -1,7 +1,5 @@
 # SGRH: Sistema de Gestión de Reservas de Hoteles
 
-Versión inicial del README; se completará a medida que avance el proyecto.
-
 API REST para la gestión de reservas de un hotel de hasta 80 habitaciones: configuración, clientes, habitaciones y reservas, facturación y pagos, ingresos y egresos, y reportes. El alcance es **solo backend**: no incluye interfaz web.
 
 ## Stack
@@ -69,9 +67,7 @@ Sin autenticación o sin permiso (`401` / `403`), el mensaje es siempre `"Acceso
 
 ## Estado actual
 
-### Implementado
-
-Primero se construyó la base del backend:
+### Funcionalidades
 
 - **Base:** estructura por capas, `ResponseRest`/`ErrorRest`, manejo global de errores, seguridad y OpenAPI.
 - **Usuarios y parámetros:** login con JWT, gestión de usuarios con bloqueo tras 5 intentos fallidos, parámetros del hotel versionados y bitácora de operaciones (RF-01, RF-02, RF-04).
@@ -90,11 +86,16 @@ Primero se construyó la base del backend:
 - **Reportes:** libro diario, registro de huéspedes y registro de ocupación diario o mensual (RF-26, RF-27, RF-28).
 - **Exportación de reportes:** los tres reportes en PDF y Excel (RF-29); ver [Exportar reportes](#exportar-reportes).
 
-### Pendiente
+### Limitaciones conocidas
 
-| Módulo | Requerimientos |
-|---|---|
-| Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
+- **Facturación electrónica (RF-19, en parte):** el SRI es simulado. Faltan la conexión real, el XML según su ficha técnica, la firma con certificado y el RIDE impreso y enviado por correo.
+- **Anulación de facturas:** no genera asiento ni devolución, y el ingreso no se revierte.
+- **Pagos:** no se editan ni se eliminan, y no hay devoluciones. La penalidad de una cancelación se registra, pero no genera asiento.
+- **Saldo autorizado en el check-out:** no se puede cobrar después.
+- **Reservas PENDIENTE:** no vencen; se cancelan a mano.
+- **Solicitudes de eliminación de datos:** se registran, pero no borran ni anonimizan al cliente.
+- **Ocupación:** usa el total actual de habitaciones, también para fechas pasadas, y no descuenta las que están en mantenimiento.
+- **Rendimiento:** no se hizo una prueba de carga con usuarios simultáneos (RNF-01).
 
 ## Cómo ejecutar
 
@@ -168,7 +169,7 @@ La nota se guarda y se envía al SRI simulado, que responde según `SGRH_SRI_SIM
 | `RECHAZADA` | Sigue `AUTORIZADA` | Reenviar con `POST /api/v1/facturas/{id}/nota-credito/reenvio` |
 | `PENDIENTE_ENVIO` (sin respuesta) | Sigue `AUTORIZADA` | Reenviar de la misma forma |
 
-Limitaciones conocidas:
+Limitaciones de la anulación:
 
 - **La anulación no tiene efecto contable.** No genera asiento ni devolución, y no cambia los pagos: el ingreso ya registrado no se revierte y sigue en el libro diario.
 - No hay reintentos automáticos: si el SRI no responde, hay que reenviar la nota a mano.
@@ -347,12 +348,11 @@ En cada petición se comprueba en la base que el usuario sigue activo y se usa s
 | GET | `/api/v1/reportes/huespedes/exportacion` | Descargar el registro de huéspedes | ADMINISTRADOR, GERENTE |
 | GET | `/api/v1/reportes/ocupacion/exportacion` | Descargar el registro de ocupación | ADMINISTRADOR, GERENTE |
 
-Reglas que aplican hoy:
+Reglas de negocio:
 
 - Las contraseñas tienen 8 caracteres o más y se guardan con BCrypt.
 - Tras 5 intentos fallidos la cuenta se bloquea hasta que un Administrador la desbloquee.
 - Un usuario inactivo no puede iniciar sesión.
-- Siempre debe quedar al menos un Administrador activo.
 - Cada cambio de parámetros crea una versión nueva, sin modificar las anteriores.
 - El código de cada cuenta contable es único, y el de una subcuenta empieza por el de su cuenta padre y un punto (`1.1` → `1.1.01`).
 - Una cuenta de movimiento no puede tener subcuentas.
