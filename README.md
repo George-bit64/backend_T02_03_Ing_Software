@@ -82,6 +82,7 @@ Primero se construyó la base del backend:
 - **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
 - **Ciclo de la reserva:** modificación, cancelación con penalidad, check-in con registro de huéspedes, check-out y limpieza de habitaciones (RF-14, RF-15, RF-17, RF-18).
 - **No-show:** marca automática de las reservas confirmadas sin check-in y liberación de sus habitaciones (RF-16).
+- **Correo de confirmación:** envío automático al cliente cuando su reserva se confirma, con reintentos y reenvío manual (RF-13); ver [Correo de confirmación](#correo-de-confirmación).
 - **Facturación:** emisión de facturas con cálculo de IVA, numeración consecutiva, envío y reintentos (RF-20 y RF-19 en parte). **El SRI es simulado**; ver [Facturación: SRI simulado](#facturación-sri-simulado).
 - **Gastos:** registro y consulta de gastos operativos, cada uno con su asiento contable (RF-24, RF-25).
 - **Reportes:** libro diario, registro de huéspedes y registro de ocupación diario o mensual (RF-26, RF-27, RF-28).
@@ -91,7 +92,7 @@ Primero se construyó la base del backend:
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| Correo, nota de crédito y exportación | RF-13, RF-22, RF-29 |
+| Nota de crédito y exportación | RF-22, RF-29 |
 
 ## Cómo ejecutar
 
@@ -147,6 +148,44 @@ La variable opcional `SGRH_SRI_SIMULADO` elige la respuesta del simulador; se le
 | `AUTORIZA` (por defecto) | `AUTORIZADA`, con su número |
 | `RECHAZA` | `RECHAZADA`, con el motivo en la respuesta |
 | `NO_RESPONDE` | `PENDIENTE_ENVIO`; se reintenta cada 10 minutos y, tras 144 intentos (24 horas), pasa a `ERROR_ENVIO` |
+
+## Correo de confirmación
+
+Cuando una reserva pasa a `CONFIRMADA`, el cliente recibe un correo con el nombre del hotel, el código, las fechas, las habitaciones, el total con IVA y la política de cancelación. Una tarea lo envía cada minuto. Si falla, lo reintenta cada minuto y, tras 60 intentos, la notificación pasa a `ERROR` y se puede reenviar a mano. Un fallo del correo no afecta a la reserva ni al pago.
+
+Las variables son opcionales y se leen al arrancar:
+
+| Variable | Contenido | Por defecto |
+|---|---|---|
+| `SGRH_SMTP_SERVIDOR` | Servidor SMTP | Vacío |
+| `SGRH_SMTP_PUERTO` | Puerto; no se admite TLS implícito (465) | `587` |
+| `SGRH_SMTP_USUARIO` | Usuario; vacío si el servidor no pide autenticación | Vacío |
+| `SGRH_SMTP_CLAVE` | Contraseña del usuario | Vacío |
+| `SGRH_SMTP_REMITENTE` | Dirección que envía los correos | Vacío |
+| `SGRH_SMTP_STARTTLS` | `true` exige cifrado: si el servidor no lo ofrece, no se envía nada. `false`, solo para pruebas locales | `true` |
+
+Sin servidor o sin remitente, la aplicación arranca igual y cada envío cuenta como fallido.
+
+### Probar con un servidor SMTP local
+
+[Mailpit](https://mailpit.axllent.org) recibe los correos sin entregarlos a nadie:
+
+```bash
+docker run -d --name sgrh-mail -p 1025:1025 -p 8025:8025 axllent/mailpit
+
+export SGRH_SMTP_SERVIDOR=localhost
+export SGRH_SMTP_PUERTO=1025
+export SGRH_SMTP_REMITENTE=reservas@hotel.example
+export SGRH_SMTP_STARTTLS=false
+./mvnw spring-boot:run
+```
+
+En Fish, usa `set -gx SGRH_SMTP_SERVIDOR localhost`, y lo mismo con las demás.
+
+1. Crea una reserva con un `anticipo` que alcance el mínimo; antes debe existir una regla contable `PAGO`.
+2. En menos de un minuto, el correo aparece en <http://localhost:8025>.
+3. Consulta `GET /api/v1/reservas/{id}/notificaciones`: el estado es `ENVIADA`.
+4. Para ver los reintentos, detén el buzón con `docker stop sgrh-mail`, confirma otra reserva y observa cómo aumenta `intentos`. Al iniciarlo de nuevo con `docker start sgrh-mail`, el correo llega. Mailpit guarda los correos en memoria: al detenerlo se pierden los anteriores.
 
 ## Antes de cobrar o registrar gastos: reglas contables
 
@@ -243,6 +282,8 @@ Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimien
 | POST | `/api/v1/reservas/{id}/check-out` | Registrar la salida; `autorizarSaldo` solo para ADMINISTRADOR y GERENTE | ADMINISTRADOR, GERENTE, RECEPCIONISTA |
 | POST | `/api/v1/reservas/{id}/pagos` | Registrar un pago; devuelve el saldo actualizado | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/reservas/{id}/pagos` | Listar los pagos de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| GET | `/api/v1/reservas/{id}/notificaciones` | Listar los correos de confirmación de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/notificaciones/{id}/reenvio` | Volver a enviar un correo en `ERROR` | ADMINISTRADOR, RECEPCIONISTA |
 | POST | `/api/v1/reservas/{id}/facturas` | Emitir la factura y enviarla al SRI simulado; `clienteId` o `consumidorFinal` opcionales | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/reservas/{id}/facturas` | Listar las facturas de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | GET | `/api/v1/facturas/{id}` | Consultar factura | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
@@ -278,6 +319,7 @@ Reglas que aplican hoy:
 - Los pagos de una reserva no superan su total con IVA, y solo se aceptan si está `PENDIENTE`, `CONFIRMADA` o `EN_CURSO`. Un pago no se edita ni se elimina.
 - Una reserva `PENDIENTE` o `CONFIRMADA` con el plazo de check-in vencido no admite pagos (`409`). Si sigue `PENDIENTE`, se pueden cambiar sus fechas antes de cobrar.
 - Una reserva `PENDIENTE` pasa a `CONFIRMADA` cuando sus pagos alcanzan el porcentaje de anticipo de los parámetros con los que se creó.
+- Cada vez que una reserva pasa a `CONFIRMADA` se envía un correo al cliente; modificarla después no envía otro. Si se cancela o pasa a `NO_SHOW` antes del envío, el correo queda `DESCARTADA`.
 - Cada pago genera un ingreso y un asiento cuadrado de dos líneas. Si algo falla, no se guarda nada; tampoco la reserva, si el pago era su anticipo.
 - El asiento usa la regla `PAGO` de la forma de pago; si no hay, la regla `PAGO` sin forma de pago. Debe haber exactamente una.
 - Una cuenta contable con movimientos no se puede eliminar, cambiar de tipo ni dejar de ser de movimiento.
