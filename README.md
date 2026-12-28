@@ -74,12 +74,12 @@ Primero se construyó la base del backend:
 
 - **Base:** estructura por capas, `ResponseRest`/`ErrorRest`, manejo global de errores, seguridad y OpenAPI.
 - **Usuarios y parámetros:** login con JWT, gestión de usuarios con bloqueo tras 5 intentos fallidos, parámetros del hotel versionados y bitácora de operaciones (RF-01, RF-02, RF-04).
+- **Cuentas y reglas contables:** plan de cuentas jerárquico y reglas que definen las cuentas del debe y del haber por operación (RF-03).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Cuentas y reglas contables | RF-03 |
 | Clientes | RF-05, RF-06, RF-08 |
 | Habitaciones, tipos y tarifas | RF-09 |
 | Disponibilidad y reservas | RF-10, RF-11, RF-12 |
@@ -167,6 +167,17 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | POST | `/api/v1/parametros` | Crear una nueva versión de los parámetros del hotel | ADMINISTRADOR |
 | GET | `/api/v1/parametros/vigente` | Consultar los parámetros vigentes | ADMINISTRADOR |
 | GET | `/api/v1/parametros` | Historial de versiones de parámetros (paginado) | ADMINISTRADOR |
+| POST | `/api/v1/cuentas-contables` | Crear cuenta contable | ADMINISTRADOR, CONTADOR |
+| GET | `/api/v1/cuentas-contables` | Listar el plan de cuentas (paginado); `soloRaices=true` muestra solo el primer nivel | ADMINISTRADOR, CONTADOR |
+| GET | `/api/v1/cuentas-contables/{codigo}` | Consultar cuenta contable | ADMINISTRADOR, CONTADOR |
+| GET | `/api/v1/cuentas-contables/{codigo}/subcuentas` | Listar las subcuentas directas (paginado) | ADMINISTRADOR, CONTADOR |
+| PUT | `/api/v1/cuentas-contables/{codigo}` | Editar cuenta contable; el código no cambia | ADMINISTRADOR, CONTADOR |
+| PATCH | `/api/v1/cuentas-contables/{codigo}/activacion` | Activar o desactivar cuenta contable | ADMINISTRADOR, CONTADOR |
+| DELETE | `/api/v1/cuentas-contables/{codigo}` | Eliminar una cuenta sin subcuentas ni reglas contables | ADMINISTRADOR, CONTADOR |
+| POST | `/api/v1/reglas-contables` | Crear regla contable | ADMINISTRADOR, CONTADOR |
+| GET | `/api/v1/reglas-contables` | Listar reglas contables (paginado) | ADMINISTRADOR, CONTADOR |
+| GET | `/api/v1/reglas-contables/{id}` | Consultar regla contable | ADMINISTRADOR, CONTADOR |
+| PUT | `/api/v1/reglas-contables/{id}` | Editar regla contable | ADMINISTRADOR, CONTADOR |
 
 Reglas que aplican hoy:
 
@@ -175,4 +186,7 @@ Reglas que aplican hoy:
 - Un usuario inactivo no puede iniciar sesión.
 - Siempre debe quedar al menos un Administrador activo.
 - Cada cambio de parámetros crea una versión nueva, sin modificar las anteriores.
-- Toda creación o modificación queda registrada en la bitácora.
+- El código de cada cuenta contable es único, y el de una subcuenta empieza por el de su cuenta padre y un punto (`1.1` → `1.1.01`).
+- Una cuenta de movimiento no puede tener subcuentas.
+- Una regla contable corresponde a la operación `PAGO` o `GASTO` y usa dos cuentas distintas, activas y de movimiento.
+- Toda creación, modificación o eliminación queda registrada en la bitácora.
