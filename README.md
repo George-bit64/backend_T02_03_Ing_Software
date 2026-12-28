@@ -75,12 +75,12 @@ Primero se construyó la base del backend:
 - **Base:** estructura por capas, `ResponseRest`/`ErrorRest`, manejo global de errores, seguridad y OpenAPI.
 - **Usuarios y parámetros:** login con JWT, gestión de usuarios con bloqueo tras 5 intentos fallidos, parámetros del hotel versionados y bitácora de operaciones (RF-01, RF-02, RF-04).
 - **Cuentas y reglas contables:** plan de cuentas jerárquico y reglas que definen las cuentas del debe y del haber por operación (RF-03).
+- **Clientes:** registro con validación de cédula y RUC, búsqueda, edición, consentimiento y solicitudes sobre datos personales (RF-05, RF-06, RF-08).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Clientes | RF-05, RF-06, RF-08 |
 | Habitaciones, tipos y tarifas | RF-09 |
 | Disponibilidad y reservas | RF-10, RF-11, RF-12 |
 | Pagos con ingreso y asiento contable | RF-21, RF-23, RF-25 |
@@ -178,6 +178,13 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | GET | `/api/v1/reglas-contables` | Listar reglas contables (paginado) | ADMINISTRADOR, CONTADOR |
 | GET | `/api/v1/reglas-contables/{id}` | Consultar regla contable | ADMINISTRADOR, CONTADOR |
 | PUT | `/api/v1/reglas-contables/{id}` | Editar regla contable | ADMINISTRADOR, CONTADOR |
+| POST | `/api/v1/clientes` | Registrar cliente | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/clientes` | Listar clientes (paginado); `busqueda` filtra por parte de la identificación o de los nombres | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/clientes/{id}` | Consultar cliente | ADMINISTRADOR, RECEPCIONISTA |
+| PUT | `/api/v1/clientes/{id}` | Editar cliente | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/clientes/{id}/solicitudes-datos` | Registrar una solicitud de eliminación o rectificación de datos | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/clientes/{id}/solicitudes-datos` | Listar las solicitudes del cliente (paginado) | ADMINISTRADOR, RECEPCIONISTA |
+| PATCH | `/api/v1/clientes/{id}/solicitudes-datos/{solicitudId}/atencion` | Marcar una solicitud como atendida | ADMINISTRADOR, RECEPCIONISTA |
 
 Reglas que aplican hoy:
 
@@ -189,4 +196,7 @@ Reglas que aplican hoy:
 - El código de cada cuenta contable es único, y el de una subcuenta empieza por el de su cuenta padre y un punto (`1.1` → `1.1.01`).
 - Una cuenta de movimiento no puede tener subcuentas.
 - Una regla contable corresponde a la operación `PAGO` o `GASTO` y usa dos cuentas distintas, activas y de movimiento.
+- La identificación de cada cliente es única; la cédula y el RUC deben tener un dígito verificador válido.
+- No se guarda un cliente sin su consentimiento para el tratamiento de datos personales.
+- Una solicitud de eliminación de datos solo se registra: no borra ni anonimiza al cliente.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
