@@ -47,8 +47,9 @@ public class EstadiaRestController {
     @PostMapping("/check-in")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'RECEPCIONISTA')")
     @Operation(summary = "Registrar check-in",
-            description = "Administrador y Recepcionista. Solo para una reserva CONFIRMADA y en su fecha de "
-                    + "llegada. Registra los huéspedes por habitación, con exactamente un titular; si un huésped ya "
+            description = "Administrador y Recepcionista. Solo para una reserva CONFIRMADA, desde las 00:00 "
+                    + "de su fecha de llegada hasta la hora de check-out del día siguiente, inclusive, según los "
+                    + "parámetros de la reserva. No cambia sus fechas, noches ni total. Registra los huéspedes por habitación, con exactamente un titular; si un huésped ya "
                     + "existe, actualiza sus datos. Todas las habitaciones pasan de DISPONIBLE a OCUPADA.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Check-in registrado",
@@ -58,7 +59,8 @@ public class EstadiaRestController {
             @ApiResponse(responseCode = "404", description = "La reserva no existe",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "409",
-                    description = "La reserva no está CONFIRMADA, hoy no es su fecha de llegada o una "
+                    description = "La reserva no está CONFIRMADA, todavía no empieza o ya terminó el plazo "
+                    + "para el check-in, o una "
                     + "habitación no está DISPONIBLE",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "422",

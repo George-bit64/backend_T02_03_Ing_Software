@@ -10,7 +10,10 @@ import java.util.UUID;
  */
 public interface EstadiaService {
 
-    /** Registra a los huéspedes de una reserva CONFIRMADA en su fecha de llegada y ocupa las habitaciones. */
+    /**
+     * Registra a los huéspedes de una reserva CONFIRMADA y ocupa las habitaciones. Se admite desde las
+     * 00:00 de la fecha de llegada hasta la hora de check-out del día siguiente, inclusive.
+     */
     ReservaResponse registrarCheckIn(UUID reservaId, CheckInRequest request, UUID actorId);
 
     /**

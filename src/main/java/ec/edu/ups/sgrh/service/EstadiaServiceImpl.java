@@ -37,6 +37,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
+
 @Service
 public class EstadiaServiceImpl implements EstadiaService {
 
@@ -84,10 +86,7 @@ public class EstadiaServiceImpl implements EstadiaService {
     public ReservaResponse registrarCheckIn(UUID reservaId, CheckInRequest request, UUID actorId) {
         Reserva reserva = bloquear(reservaId, EstadoReserva.CONFIRMADA, "check-in");
         OffsetDateTime ahora = OffsetDateTime.now(clock);
-        if (!reserva.getFechaLlegada().equals(LocalDate.now(clock))) {
-            throw new ConflictoException("El check-in solo se hace en la fecha de llegada, el "
-                    + reserva.getFechaLlegada());
-        }
+        verificarVentanaDeCheckIn(reserva, ahora);
         List<ReservaHabitacion> asignadas = bloquearHabitaciones(reservaId);
         List<Asignacion> asignaciones = validarHuespedes(request, asignadas);
         for (ReservaHabitacion rh : asignadas) {
@@ -129,6 +128,19 @@ public class EstadiaServiceImpl implements EstadiaService {
         reserva.setCheckOut(OffsetDateTime.now(clock));
         bitacora.registrar(actorId, AccionBitacora.CHECK_OUT, ReservaServiceImpl.ENTIDAD, reservaId.toString());
         return reservaService.obtener(reservaId);
+    }
+
+    /** Desde las 00:00 de la llegada hasta el límite, ambos incluidos: admite a quien llega de madrugada. */
+    private static void verificarVentanaDeCheckIn(Reserva reserva, OffsetDateTime ahora) {
+        LocalDate llegada = reserva.getFechaLlegada();
+        if (ahora.isBefore(llegada.atStartOfDay(ZONA_HOTEL).toOffsetDateTime())) {
+            throw new ConflictoException("El check-in se puede hacer desde el " + llegada + " a las 00:00");
+        }
+        OffsetDateTime limite = CalculadoraEstadia.limiteCheckIn(reserva);
+        if (ahora.isAfter(limite)) {
+            throw new ConflictoException("El check-in se podía hacer hasta el " + limite.toLocalDate() + " a las "
+                    + limite.toLocalTime());
+        }
     }
 
     private Reserva bloquear(UUID reservaId, EstadoReserva requerido, String operacion) {

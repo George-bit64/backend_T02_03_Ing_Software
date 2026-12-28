@@ -8,6 +8,7 @@ import ec.edu.ups.sgrh.model.EstadoHabitacion;
 import ec.edu.ups.sgrh.model.EstadoReserva;
 import ec.edu.ups.sgrh.model.Habitacion;
 import ec.edu.ups.sgrh.model.Huesped;
+import ec.edu.ups.sgrh.model.NocheReserva;
 import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.ReservaHabitacion;
@@ -26,18 +27,24 @@ import ec.edu.ups.sgrh.request.HuespedRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -73,16 +80,21 @@ class EstadiaServiceImplTest {
     private final PagoRepository pagos = mock(PagoRepository.class);
     private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
     private final RegistroBitacoraService bitacora = mock(RegistroBitacoraService.class);
-    private final EstadiaServiceImpl service = new EstadiaServiceImpl(reservas, asignadas, habitaciones, huespedes,
-            pagos, usuarios, mock(ReservaService.class), bitacora, RELOJ);
+    private EstadiaServiceImpl service = conReloj(RELOJ);
 
     private ReservaHabitacion rh1;
     private ReservaHabitacion rh2;
+
+    private EstadiaServiceImpl conReloj(Clock reloj) {
+        return new EstadiaServiceImpl(reservas, asignadas, habitaciones, huespedes, pagos, usuarios,
+                mock(ReservaService.class), bitacora, reloj);
+    }
 
     @BeforeEach
     void preparar() {
         ParametroHotel parametro = new ParametroHotel();
         parametro.setPorcentajeIva(new BigDecimal("15.00"));
+        parametro.setHoraCheckOut(LocalTime.of(12, 0));
         reserva.setId(reservaId);
         reserva.setParametro(parametro);
         reserva.setEstado(EstadoReserva.CONFIRMADA);
@@ -178,13 +190,49 @@ class EstadiaServiceImplTest {
                 new HuespedRequest(TipoIdentificacion.RUC, "0102030400001", "x", "x", true)));
     }
 
-    @Test
-    void checkInSoloEnLaFechaDeLlegada() {
-        for (LocalDate llegada : List.of(HOY.minusDays(1), HOY.plusDays(1))) {
-            reserva.setFechaLlegada(llegada);
-            assertThrows(ConflictoException.class, () -> checkIn(en(rh1, huesped("AB1", true))));
-        }
+    /** Llegada el 28/12, de una sola noche, con check-out a las 12:00; la hora es la del hotel. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-28T00:00:00", "2026-12-28T23:59:59", "2026-12-29T02:30:00",
+            "2026-12-29T12:00:00"})
+    void checkInDentroDeLaVentana(LocalDateTime hora) {
+        service = conReloj(relojEn(hora));
+        checkIn(en(rh1, huesped("AB1", true)));
+        assertEquals(EstadoReserva.EN_CURSO, reserva.getEstado());
+        assertEquals(hora.atOffset(ZoneOffset.ofHours(-5)), reserva.getCheckIn());
+        assertEquals(List.of(HOY, HOY.plusDays(1)), List.of(reserva.getFechaLlegada(), reserva.getFechaSalida()));
+        assertEquals(List.of(HOY), rh1.getNoches().stream().map(NocheReserva::getFecha).toList());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-12-27T10:00:00, desde el 2026-12-28 a las 00:00",
+            "2026-12-27T23:59:59, desde el 2026-12-28 a las 00:00",
+            "2026-12-29T12:01:00, hasta el 2026-12-29 a las 12:00",
+            "2026-12-30T02:00:00, hasta el 2026-12-29 a las 12:00"
+    })
+    void checkInFueraDeLaVentana(LocalDateTime hora, String plazo) {
+        service = conReloj(relojEn(hora));
+        assertTrue(assertThrows(ConflictoException.class, () -> checkIn(en(rh1, huesped("AB1", true))))
+                .getMessage().endsWith(plazo));
+        assertEquals(EstadoReserva.CONFIRMADA, reserva.getEstado());
+        assertNull(reserva.getCheckIn());
         verifyNoInteractions(bitacora, huespedes);
+    }
+
+    /** El límite es el día siguiente a la llegada, no la fecha de salida, y usa la hora de la reserva. */
+    @Test
+    void elLimiteNoDependeDeLasNochesYUsaLosParametrosDeLaReserva() {
+        reserva.setFechaSalida(HOY.plusDays(5));
+        reserva.getParametro().setHoraCheckOut(LocalTime.of(10, 30));
+        service = conReloj(relojEn(LocalDateTime.of(2026, 12, 29, 10, 31)));
+        assertThrows(ConflictoException.class, () -> checkIn(en(rh1, huesped("AB1", true))));
+        service = conReloj(relojEn(LocalDateTime.of(2026, 12, 29, 10, 30)));
+        checkIn(en(rh1, huesped("AB1", true)));
+        assertEquals(EstadoReserva.EN_CURSO, reserva.getEstado());
+    }
+
+    private static Clock relojEn(LocalDateTime hora) {
+        return Clock.fixed(hora.atZone(ZONA_HOTEL).toInstant(), ZONA_HOTEL);
     }
 
     @ParameterizedTest

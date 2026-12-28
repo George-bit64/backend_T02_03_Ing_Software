@@ -473,6 +473,36 @@ class Modulo8IntegracionTest {
                 .andExpect(status().isConflict());
     }
 
+    /** Reserva de una noche que llegaba ayer; el límite de hoy depende de su hora de check-out. */
+    @Test
+    void checkInAlDiaSiguienteNoCambiaFechasNochesNiTotal() throws Exception {
+        String id = crear(0, 1, "50", h1);
+        jdbc.update("UPDATE noche_reserva SET fecha = fecha - 1 WHERE reserva_habitacion_id = "
+                + "(SELECT id FROM reserva_habitacion WHERE reserva_id = ?::uuid)", id);
+        jdbc.update("UPDATE reserva SET fecha_llegada = fecha_llegada - 1, fecha_salida = fecha_salida - 1 "
+                + "WHERE id = ?::uuid", id);
+        String hora = "UPDATE parametro_hotel SET hora_check_out = ?::time WHERE id = "
+                + "(SELECT parametro_id FROM reserva WHERE id = ?::uuid)";
+        String cuerpo = checkIn(h1, huesped("PASAPORTE", "MAD1", "x", true));
+
+        jdbc.update(hora, "00:00", id);
+        String antes = foto(id);
+        operar(id, "check-in", "RECEPCIONISTA", cuerpo).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errors[0].mensaje", containsString("hasta el " + HOY + " a las 00:00")));
+        assertEquals(antes, foto(id));
+
+        jdbc.update(hora, "23:59:59", id);
+        operar(id, "check-in", "RECEPCIONISTA", cuerpo).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].estado").value("EN_CURSO"))
+                .andExpect(jsonPath("$.data[0].checkIn", containsString(HOY.toString())))
+                .andExpect(jsonPath("$.data[0].fechaLlegada").value(HOY.minusDays(1).toString()))
+                .andExpect(jsonPath("$.data[0].fechaSalida").value(HOY.toString()))
+                .andExpect(jsonPath("$.data[0].habitaciones[0].noches.length()").value(1))
+                .andExpect(jsonPath("$.data[0].habitaciones[0].noches[0].fecha")
+                        .value(HOY.minusDays(1).toString()))
+                .andExpect(jsonPath("$.data[0].total").value(115.00));
+    }
+
     private void esperar422(String id, String cuerpo, String campo) throws Exception {
         operar(id, "check-in", "RECEPCIONISTA", cuerpo).andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.errors[0].campo").value(campo));

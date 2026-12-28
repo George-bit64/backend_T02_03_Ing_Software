@@ -3,16 +3,20 @@ package ec.edu.ups.sgrh.service;
 import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.NocheReserva;
 import ec.edu.ups.sgrh.model.ParametroHotel;
+import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.ReservaHabitacion;
 import ec.edu.ups.sgrh.model.Tarifa;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
+
+import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
 
 /**
  * Reglas y cálculos de una estadía, comunes a la disponibilidad y a la reserva. Es el único lugar
@@ -60,6 +64,15 @@ final class CalculadoraEstadia {
             }
         }
         return precios;
+    }
+
+    /**
+     * Último instante para hacer el check-in: la hora de check-out del día siguiente a la llegada,
+     * según los parámetros de la reserva (RF-17). El No-show (RF-16) debe usar este mismo límite.
+     */
+    static OffsetDateTime limiteCheckIn(Reserva reserva) {
+        return reserva.getFechaLlegada().plusDays(1).atTime(reserva.getParametro().getHoraCheckOut())
+                .atZone(ZONA_HOTEL).toOffsetDateTime();
     }
 
     /** Indica si todas las noches de la estadía tienen precio. */
