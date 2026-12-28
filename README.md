@@ -81,13 +81,13 @@ Primero se construyó la base del backend:
 - **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
 - **Ciclo de la reserva:** modificación, cancelación con penalidad, check-in con registro de huéspedes, check-out y limpieza de habitaciones (RF-14, RF-15, RF-17, RF-18).
 - **Facturación:** emisión de facturas con cálculo de IVA, numeración consecutiva, envío y reintentos (RF-20 y RF-19 en parte). **El SRI es simulado**; ver [Facturación: SRI simulado](#facturación-sri-simulado).
+- **Gastos:** registro y consulta de gastos operativos, cada uno con su asiento contable (RF-24, RF-25).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
 | Facturación electrónica real: conexión con el SRI, XML según su ficha técnica, firma con certificado, y RIDE impreso y enviado por correo | RF-19 (parte) |
-| Gastos con su asiento contable | RF-24, RF-25 |
 | Reportes: libro diario, huéspedes y ocupación | RF-26, RF-27, RF-28 |
 | No-show, historial, correo, nota de crédito y exportación | RF-16, RF-07, RF-13, RF-22, RF-29 |
 
@@ -146,7 +146,7 @@ La variable opcional `SGRH_SRI_SIMULADO` elige la respuesta del simulador; se le
 | `RECHAZA` | `RECHAZADA`, con el motivo en la respuesta |
 | `NO_RESPONDE` | `PENDIENTE_ENVIO`; se reintenta cada 10 minutos y, tras 144 intentos (24 horas), pasa a `ERROR_ENVIO` |
 
-## Antes de cobrar: reglas contables
+## Antes de cobrar o registrar gastos: reglas contables
 
 Los pagos y anticipos se rechazan con `422` mientras no exista una regla contable `PAGO`. Después de crear el plan de cuentas, registra una regla por forma de pago, o una sola sin `formaPago` que sirva para todas:
 
@@ -155,7 +155,14 @@ POST /api/v1/reglas-contables
 { "operacion": "PAGO", "formaPago": "EFECTIVO", "cuentaDebeCodigo": "1.1.01", "cuentaHaberCodigo": "4.1.01" }
 ```
 
-Las cuentas son de ejemplo: ambas deben existir, estar activas y ser de movimiento.
+Los gastos necesitan, de la misma forma, una regla `GASTO`. El asiento carga la cuenta del propio gasto y abona la cuenta del **haber** de la regla (por ejemplo, caja o bancos). La API también exige una cuenta en el debe al crear la regla, pero los gastos no la usan:
+
+```json
+POST /api/v1/reglas-contables
+{ "operacion": "GASTO", "formaPago": "EFECTIVO", "cuentaDebeCodigo": "5.1.01", "cuentaHaberCodigo": "1.1.01" }
+```
+
+Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimiento.
 
 ## Cómo probar la API
 
@@ -237,6 +244,9 @@ Las cuentas son de ejemplo: ambas deben existir, estar activas y ser de movimien
 | GET | `/api/v1/reservas/{id}/facturas` | Listar las facturas de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | GET | `/api/v1/facturas/{id}` | Consultar factura | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | POST | `/api/v1/facturas/{id}/reenvio` | Reenviar una factura en `ERROR_ENVIO` | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| POST | `/api/v1/gastos` | Registrar un gasto con su asiento contable | ADMINISTRADOR, GERENTE, CONTADOR |
+| GET | `/api/v1/gastos` | Listar gastos (paginado); filtros `desde` y `hasta` | ADMINISTRADOR, GERENTE, CONTADOR |
+| GET | `/api/v1/gastos/{id}` | Consultar gasto | ADMINISTRADOR, GERENTE, CONTADOR |
 
 Reglas que aplican hoy:
 
@@ -272,4 +282,7 @@ Reglas que aplican hoy:
 - Los números de factura son consecutivos y sin saltos, también con emisiones simultáneas.
 - La factura se guarda antes de enviarla: la respuesta es `201` aunque el SRI no responda o la rechace, y el campo `estado` indica el resultado.
 - Una factura `AUTORIZADA` no se puede editar ni eliminar, ni siquiera desde la base de datos.
+- Un gasto exige una cuenta activa, de tipo `GASTO` y de movimiento, y su fecha no puede ser posterior a hoy. No se edita ni se elimina.
+- No se admiten dos gastos con el mismo proveedor y número de comprobante, sin distinguir mayúsculas ni espacios en los extremos, ni siquiera si se registran a la vez: el segundo recibe `409`.
+- Cada gasto genera un asiento cuadrado con su misma fecha, según la regla `GASTO` de su forma de pago o, si no hay, la que no tiene forma de pago. Debe haber exactamente una. Si algo falla, no se guarda nada.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
