@@ -18,6 +18,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +54,9 @@ class CuentaContableServiceImplTest {
         bitacora = mock(RegistroBitacoraService.class);
         service = new CuentaContableServiceImpl(repo, reglas, lineas, bitacora);
         when(repo.save(any(CuentaContable.class))).thenAnswer(inv -> inv.getArgument(0));
+        // Como la consulta real: devuelve solo las cuentas que existen.
+        when(repo.bloquearEnOrden(any())).thenAnswer(inv -> inv.<Collection<String>>getArgument(0).stream()
+                .flatMap(codigo -> repo.findById(codigo).stream()).toList());
     }
 
     private CuentaContable existente(String codigo, CuentaContable padre, boolean esMovimiento) {

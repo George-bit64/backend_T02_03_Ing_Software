@@ -19,6 +19,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,6 +56,8 @@ class ReglaContableServiceImplTest {
             }
             return r;
         });
+        when(cuentas.bloquearEnOrden(any())).thenAnswer(inv -> inv.<Collection<String>>getArgument(0).stream()
+                .flatMap(codigo -> cuentas.findById(codigo).stream()).toList());
         cuenta("1.1.01", true, true);
         cuenta("4.1.01", true, true);
         cuenta("1", false, true);

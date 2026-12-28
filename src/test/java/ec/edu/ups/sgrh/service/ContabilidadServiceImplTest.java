@@ -12,6 +12,7 @@ import ec.edu.ups.sgrh.model.Pago;
 import ec.edu.ups.sgrh.model.ReglaContable;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.repository.AsientoContableRepository;
+import ec.edu.ups.sgrh.repository.CuentaContableRepository;
 import ec.edu.ups.sgrh.repository.IngresoRepository;
 import ec.edu.ups.sgrh.repository.ReglaContableRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,8 @@ class ContabilidadServiceImplTest {
     private final IngresoRepository ingresos = mock(IngresoRepository.class);
     private final AsientoContableRepository asientos = mock(AsientoContableRepository.class);
     private final ReglaContableRepository reglas = mock(ReglaContableRepository.class);
-    private final ContabilidadServiceImpl service = new ContabilidadServiceImpl(ingresos, asientos, reglas);
+    private final ContabilidadServiceImpl service = new ContabilidadServiceImpl(ingresos, asientos, reglas,
+            mock(CuentaContableRepository.class));
     private final Pago pago = new Pago();
 
     @BeforeEach

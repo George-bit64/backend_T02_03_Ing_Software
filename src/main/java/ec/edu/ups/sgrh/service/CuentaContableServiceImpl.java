@@ -19,8 +19,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 public class CuentaContableServiceImpl implements CuentaContableService {
@@ -49,7 +54,8 @@ public class CuentaContableServiceImpl implements CuentaContableService {
         if (cuentaContableRepository.existsById(codigo)) {
             throw new ConflictoException("Ya existe una cuenta con ese código", "codigo");
         }
-        CuentaContable padre = buscarPadre(request.cuentaPadreCodigo());
+        String codigoPadre = request.cuentaPadreCodigo();
+        CuentaContable padre = padre(bloquear(codigoPadre), codigoPadre);
         verificarPadre(codigo, padre);
         CuentaContable cuenta = new CuentaContable();
         cuenta.setCodigo(codigo);
@@ -90,8 +96,10 @@ public class CuentaContableServiceImpl implements CuentaContableService {
     @Override
     @Transactional
     public CuentaContableResponse actualizar(String codigo, CuentaContableActualizarRequest request, UUID actorId) {
-        CuentaContable cuenta = buscar(codigo);
-        CuentaContable padre = buscarPadre(request.cuentaPadreCodigo());
+        String codigoPadre = request.cuentaPadreCodigo();
+        Map<String, CuentaContable> cuentas = bloquear(codigo, codigoPadre);
+        CuentaContable cuenta = existente(cuentas.get(codigo));
+        CuentaContable padre = padre(cuentas, codigoPadre);
         verificarSinCiclo(codigo, padre);
         verificarPadre(codigo, padre);
         if (request.esMovimiento() && cuentaContableRepository.existsByCuentaPadreCodigo(codigo)) {
@@ -116,7 +124,7 @@ public class CuentaContableServiceImpl implements CuentaContableService {
     @Override
     @Transactional
     public CuentaContableResponse cambiarActivo(String codigo, boolean activo, UUID actorId) {
-        CuentaContable cuenta = buscar(codigo);
+        CuentaContable cuenta = existente(bloquear(codigo).get(codigo));
         if (!activo) {
             verificarSinReglas(codigo, "No se puede desactivar una cuenta usada en reglas contables");
         }
@@ -135,7 +143,7 @@ public class CuentaContableServiceImpl implements CuentaContableService {
     @Override
     @Transactional
     public void eliminar(String codigo, UUID actorId) {
-        CuentaContable cuenta = buscar(codigo);
+        CuentaContable cuenta = existente(bloquear(codigo).get(codigo));
         if (cuentaContableRepository.existsByCuentaPadreCodigo(codigo)) {
             throw new ConflictoException("No se puede eliminar una cuenta con subcuentas");
         }
@@ -146,16 +154,31 @@ public class CuentaContableServiceImpl implements CuentaContableService {
     }
 
     private CuentaContable buscar(String codigo) {
-        return cuentaContableRepository.findById(codigo)
-                .orElseThrow(() -> new RecursoNoEncontradoException("La cuenta contable no existe"));
+        return existente(cuentaContableRepository.findById(codigo).orElse(null));
     }
 
-    private CuentaContable buscarPadre(String codigo) {
-        if (codigo == null) {
-            return null;
+    /**
+     * Bloquea a la vez todas las cuentas de la operación, antes de validar, para que otra operación no las
+     * cambie entre la validación y el guardado (A-08). Los códigos nulos se ignoran.
+     */
+    private Map<String, CuentaContable> bloquear(String... codigos) {
+        List<String> presentes = Stream.of(codigos).filter(Objects::nonNull).distinct().toList();
+        return presentes.isEmpty() ? Map.of() : cuentaContableRepository.bloquearEnOrden(presentes).stream()
+                .collect(Collectors.toMap(CuentaContable::getCodigo, Function.identity()));
+    }
+
+    private static CuentaContable existente(CuentaContable cuenta) {
+        if (cuenta == null) {
+            throw new RecursoNoEncontradoException("La cuenta contable no existe");
         }
-        return cuentaContableRepository.findById(codigo)
-                .orElseThrow(() -> new ReglaNegocioException("La cuenta padre no existe", "cuentaPadreCodigo"));
+        return cuenta;
+    }
+
+    private static CuentaContable padre(Map<String, CuentaContable> cuentas, String codigo) {
+        if (codigo != null && !cuentas.containsKey(codigo)) {
+            throw new ReglaNegocioException("La cuenta padre no existe", "cuentaPadreCodigo");
+        }
+        return codigo == null ? null : cuentas.get(codigo);
     }
 
     /**

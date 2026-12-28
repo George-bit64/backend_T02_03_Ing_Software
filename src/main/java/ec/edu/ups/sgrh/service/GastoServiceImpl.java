@@ -56,6 +56,7 @@ public class GastoServiceImpl implements GastoService {
         if (request.valor().signum() <= 0) {
             throw new ReglaNegocioException("El valor debe ser mayor que cero", "valor");
         }
+        contabilidad.bloquearCuentasGasto(request.cuentaCodigo(), request.formaPago());
         CuentaContable cuenta = buscarCuenta(request.cuentaCodigo());
         String proveedor = request.proveedor().strip();
         String comprobante = request.numeroComprobante().strip();

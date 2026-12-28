@@ -16,7 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class ReglaContableServiceImpl implements ReglaContableService {
@@ -67,9 +70,13 @@ public class ReglaContableServiceImpl implements ReglaContableService {
             throw new ReglaNegocioException("La cuenta del haber debe ser distinta a la del debe",
                     "cuentaHaberCodigo");
         }
+        // Se bloquean las dos a la vez: hasta guardar la regla, nadie puede desactivarlas ni cambiarlas (A-08).
+        Map<String, CuentaContable> cuentas = cuentaContableRepository
+                .bloquearEnOrden(List.of(request.cuentaDebeCodigo(), request.cuentaHaberCodigo())).stream()
+                .collect(Collectors.toMap(CuentaContable::getCodigo, Function.identity()));
         // Las dos cuentas se validan antes de tocar la entidad, que puede estar gestionada por JPA.
-        CuentaContable debe = buscarCuenta(request.cuentaDebeCodigo(), "del debe", "cuentaDebeCodigo");
-        CuentaContable haber = buscarCuenta(request.cuentaHaberCodigo(), "del haber", "cuentaHaberCodigo");
+        CuentaContable debe = validarCuenta(cuentas.get(request.cuentaDebeCodigo()), "del debe", "cuentaDebeCodigo");
+        CuentaContable haber = validarCuenta(cuentas.get(request.cuentaHaberCodigo()), "del haber", "cuentaHaberCodigo");
         regla.setOperacion(OperacionContable.valueOf(request.operacion()));
         regla.setFormaPago(request.formaPago());
         regla.setCuentaDebe(debe);
@@ -85,9 +92,10 @@ public class ReglaContableServiceImpl implements ReglaContableService {
     }
 
     /** La cuenta de una regla debe existir, estar activa y ser de movimiento. */
-    private CuentaContable buscarCuenta(String codigo, String lado, String campo) {
-        CuentaContable cuenta = cuentaContableRepository.findById(codigo)
-                .orElseThrow(() -> new ReglaNegocioException("La cuenta " + lado + " no existe", campo));
+    private static CuentaContable validarCuenta(CuentaContable cuenta, String lado, String campo) {
+        if (cuenta == null) {
+            throw new ReglaNegocioException("La cuenta " + lado + " no existe", campo);
+        }
         if (!cuenta.isEsMovimiento()) {
             throw new ReglaNegocioException("La cuenta " + lado + " debe ser de movimiento", campo);
         }

@@ -3,7 +3,6 @@ package ec.edu.ups.sgrh.repository;
 import ec.edu.ups.sgrh.model.FormaPago;
 import ec.edu.ups.sgrh.model.OperacionContable;
 import ec.edu.ups.sgrh.model.ReglaContable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -14,11 +13,9 @@ public interface ReglaContableRepository extends JpaRepository<ReglaContable, UU
     /** Indica si alguna regla usa la cuenta en el debe o en el haber (pasar el mismo código dos veces). */
     boolean existsByCuentaDebeCodigoOrCuentaHaberCodigo(String codigoDebe, String codigoHaber);
 
-    /** Reglas propias de una forma de pago, con sus cuentas cargadas. */
-    @EntityGraph(attributePaths = {"cuentaDebe", "cuentaHaber"})
+    /** Reglas propias de una forma de pago. No carga sus cuentas, que se leen después al bloquearlas (A-08). */
     List<ReglaContable> findByOperacionAndFormaPago(OperacionContable operacion, FormaPago formaPago);
 
-    /** Reglas que no dependen de la forma de pago, con sus cuentas cargadas. */
-    @EntityGraph(attributePaths = {"cuentaDebe", "cuentaHaber"})
+    /** Reglas que no dependen de la forma de pago. Tampoco carga sus cuentas. */
     List<ReglaContable> findByOperacionAndFormaPagoIsNull(OperacionContable operacion);
 }

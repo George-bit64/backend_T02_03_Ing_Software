@@ -71,7 +71,8 @@ class GastoServiceImplTest {
     private void rechaza(String campo, LocalDate fecha, String cuentaCodigo, String valor) {
         assertEquals(campo, assertThrows(ReglaNegocioException.class,
                 () -> registrar(fecha, cuentaCodigo, valor)).getCampo());
-        verifyNoInteractions(gastos, contabilidad, bitacora);
+        verify(contabilidad, never()).registrarGasto(any());
+        verifyNoInteractions(gastos, bitacora);
     }
 
     @Test
@@ -114,7 +115,8 @@ class GastoServiceImplTest {
         assertEquals("numeroComprobante", assertThrows(ConflictoException.class,
                 () -> registrar(HOY, "5.1", "1")).getCampo());
         verify(gastos, never()).save(any());
-        verifyNoInteractions(contabilidad, bitacora);
+        verify(contabilidad, never()).registrarGasto(any());
+        verifyNoInteractions(bitacora);
     }
 
     @Test

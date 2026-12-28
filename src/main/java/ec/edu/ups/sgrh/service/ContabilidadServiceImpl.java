@@ -10,6 +10,7 @@ import ec.edu.ups.sgrh.model.OperacionContable;
 import ec.edu.ups.sgrh.model.Pago;
 import ec.edu.ups.sgrh.model.ReglaContable;
 import ec.edu.ups.sgrh.repository.AsientoContableRepository;
+import ec.edu.ups.sgrh.repository.CuentaContableRepository;
 import ec.edu.ups.sgrh.repository.IngresoRepository;
 import ec.edu.ups.sgrh.repository.ReglaContableRepository;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
 
@@ -28,19 +31,24 @@ public class ContabilidadServiceImpl implements ContabilidadService {
     private final IngresoRepository ingresoRepository;
     private final AsientoContableRepository asientoContableRepository;
     private final ReglaContableRepository reglaContableRepository;
+    private final CuentaContableRepository cuentaContableRepository;
 
     public ContabilidadServiceImpl(IngresoRepository ingresoRepository,
                                    AsientoContableRepository asientoContableRepository,
-                                   ReglaContableRepository reglaContableRepository) {
+                                   ReglaContableRepository reglaContableRepository,
+                                   CuentaContableRepository cuentaContableRepository) {
         this.ingresoRepository = ingresoRepository;
         this.asientoContableRepository = asientoContableRepository;
         this.reglaContableRepository = reglaContableRepository;
+        this.cuentaContableRepository = cuentaContableRepository;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void registrarIngreso(Pago pago) {
         ReglaContable regla = buscarRegla(OperacionContable.PAGO, pago.getFormaPago());
+        cuentaContableRepository.bloquearCompartidoEnOrden(
+                List.of(regla.getCuentaDebe().getCodigo(), regla.getCuentaHaber().getCodigo()));
         verificarCuenta(regla.getCuentaDebe());
         verificarCuenta(regla.getCuentaHaber());
 
@@ -59,8 +67,20 @@ public class ContabilidadServiceImpl implements ContabilidadService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public void bloquearCuentasGasto(String cuentaCodigo, FormaPago formaPago) {
+        Set<String> codigos = new HashSet<>();
+        codigos.add(cuentaCodigo);
+        reglasAplicables(OperacionContable.GASTO, formaPago)
+                .forEach(r -> codigos.add(r.getCuentaHaber().getCodigo()));
+        cuentaContableRepository.bloquearCompartidoEnOrden(codigos);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public void registrarGasto(Gasto gasto) {
         CuentaContable haber = buscarRegla(OperacionContable.GASTO, gasto.getFormaPago()).getCuentaHaber();
+        // Ya está bloqueada, salvo que la regla haya cambiado después de bloquearCuentasGasto.
+        cuentaContableRepository.bloquearCompartidoEnOrden(List.of(haber.getCodigo()));
         verificarCuenta(haber);
         if (haber.getCodigo().equals(gasto.getCuenta().getCodigo())) {
             throw new ReglaNegocioException("La cuenta del gasto es la misma que la del haber de la regla contable",
@@ -87,11 +107,7 @@ public class ContabilidadServiceImpl implements ContabilidadService {
      * de la forma de pago. Con varias en el mismo nivel no se puede saber cuál aplicar.
      */
     private ReglaContable buscarRegla(OperacionContable operacion, FormaPago formaPago) {
-        List<ReglaContable> reglas = reglaContableRepository
-                .findByOperacionAndFormaPago(operacion, formaPago);
-        if (reglas.isEmpty()) {
-            reglas = reglaContableRepository.findByOperacionAndFormaPagoIsNull(operacion);
-        }
+        List<ReglaContable> reglas = reglasAplicables(operacion, formaPago);
         if (reglas.isEmpty()) {
             throw new ReglaNegocioException("No hay una regla contable " + operacion + " para " + formaPago,
                     "formaPago");
@@ -101,6 +117,11 @@ public class ContabilidadServiceImpl implements ContabilidadService {
                     "formaPago");
         }
         return reglas.getFirst();
+    }
+
+    private List<ReglaContable> reglasAplicables(OperacionContable operacion, FormaPago formaPago) {
+        List<ReglaContable> propias = reglaContableRepository.findByOperacionAndFormaPago(operacion, formaPago);
+        return propias.isEmpty() ? reglaContableRepository.findByOperacionAndFormaPagoIsNull(operacion) : propias;
     }
 
     private static void verificarCuenta(CuentaContable cuenta) {
