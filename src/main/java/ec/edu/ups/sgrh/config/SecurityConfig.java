@@ -56,6 +56,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/cuentas-contables", "/api/v1/cuentas-contables/**",
                                 "/api/v1/reglas-contables", "/api/v1/reglas-contables/**")
                         .hasAnyRole("ADMINISTRADOR", "CONTADOR")
+                        // Clientes y solicitudes de datos: Administrador y Recepcionista (SRS 2.7, RF-05, RF-08).
+                        .requestMatchers("/api/v1/clientes", "/api/v1/clientes/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

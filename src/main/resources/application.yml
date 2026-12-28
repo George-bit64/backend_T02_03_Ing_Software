@@ -5,6 +5,10 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      data-source-properties:
+        # RNF-07: sin esto, un duplicado escribe en el log "Key (identificacion)=(...)".
+        logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate:
