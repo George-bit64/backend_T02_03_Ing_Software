@@ -70,6 +70,12 @@ public class SecurityConfig {
                                 "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
                                 "/api/v1/tarifas", "/api/v1/tarifas/**")
                         .hasRole("ADMINISTRADOR")
+                        // Disponibilidad y reservas (RF-10, RF-11): el Contador solo consulta reservas.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reservas", "/api/v1/reservas/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
+                        .requestMatchers("/api/v1/reservas", "/api/v1/reservas/**",
+                                "/api/v1/disponibilidad", "/api/v1/disponibilidad/**")
+                        .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

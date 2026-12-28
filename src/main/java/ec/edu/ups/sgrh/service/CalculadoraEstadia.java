@@ -1,0 +1,77 @@
+package ec.edu.ups.sgrh.service;
+
+import ec.edu.ups.sgrh.exception.ReglaNegocioException;
+import ec.edu.ups.sgrh.model.Tarifa;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+import java.util.SortedMap;
+import java.util.TreeMap;
+
+/**
+ * Reglas y cálculos de una estadía, comunes a la disponibilidad y a la reserva. Es el único lugar
+ * donde se calcula el IVA y se redondea: HALF_UP, 2 decimales.
+ */
+final class CalculadoraEstadia {
+
+    private static final BigDecimal CIEN = new BigDecimal("100");
+
+    /** Importes con 2 decimales; {@code total} es subtotal más IVA. */
+    record Importes(BigDecimal subtotal, BigDecimal iva, BigDecimal total) {
+    }
+
+    private CalculadoraEstadia() {
+    }
+
+    /** RN-02: llegada no anterior a hoy y salida posterior a la llegada. */
+    static void validarFechas(LocalDate llegada, LocalDate salida, LocalDate hoy, String campoLlegada,
+                              String campoSalida) {
+        if (llegada.isBefore(hoy)) {
+            throw new ReglaNegocioException("La fecha de llegada no puede ser anterior a hoy", campoLlegada);
+        }
+        if (!salida.isAfter(llegada)) {
+            throw new ReglaNegocioException("La fecha de salida debe ser posterior a la de llegada", campoSalida);
+        }
+    }
+
+    /**
+     * Precio de cada noche según la tarifa vigente en esa fecha (RN-01, RN-05). Se detiene en la
+     * primera noche sin tarifa: si la última noche no está, la estadía no se puede reservar.
+     *
+     * @param tarifas tarifas de un solo tipo de habitación, en orden de fecha
+     */
+    static SortedMap<LocalDate, BigDecimal> preciosPorNoche(List<Tarifa> tarifas, LocalDate llegada,
+                                                            LocalDate salida) {
+        SortedMap<LocalDate, BigDecimal> precios = new TreeMap<>();
+        LocalDate noche = llegada;
+        for (Tarifa tarifa : tarifas) {
+            if (tarifa.getFechaInicio().isAfter(noche)) {
+                break;
+            }
+            while (noche.isBefore(salida) && !noche.isAfter(tarifa.getFechaFin())) {
+                precios.put(noche, tarifa.getPrecioNoche());
+                noche = noche.plusDays(1);
+            }
+        }
+        return precios;
+    }
+
+    /** Indica si todas las noches de la estadía tienen precio. */
+    static boolean estaCompleta(SortedMap<LocalDate, BigDecimal> precios, LocalDate salida) {
+        return !precios.isEmpty() && precios.lastKey().plusDays(1).equals(salida);
+    }
+
+    /** El IVA se calcula una sola vez, sobre la suma de los precios. */
+    static Importes importes(Collection<BigDecimal> precios, BigDecimal porcentajeIva) {
+        BigDecimal subtotal = redondear(precios.stream().reduce(BigDecimal.ZERO, BigDecimal::add));
+        BigDecimal iva = redondear(subtotal.multiply(porcentajeIva).divide(CIEN));
+        return new Importes(subtotal, iva, subtotal.add(iva));
+    }
+
+    private static BigDecimal redondear(BigDecimal valor) {
+        return valor.setScale(2, RoundingMode.HALF_UP);
+    }
+}

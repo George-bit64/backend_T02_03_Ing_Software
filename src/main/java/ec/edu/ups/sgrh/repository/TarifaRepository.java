@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,4 +25,13 @@ public interface TarifaRepository extends JpaRepository<Tarifa, UUID> {
             """)
     List<UUID> buscarSuperpuestas(@Param("tipoId") UUID tipoId, @Param("fechaInicio") LocalDate fechaInicio,
                                   @Param("fechaFin") LocalDate fechaFin);
+
+    /** Tarifas de esos tipos que cubren alguna noche de la estadía, en orden de fecha (RN-05). */
+    @Query("""
+            select t from Tarifa t
+            where t.tipo.id in :tipoIds and t.fechaInicio < :salida and t.fechaFin >= :llegada
+            order by t.fechaInicio
+            """)
+    List<Tarifa> buscarParaEstadia(@Param("tipoIds") Collection<UUID> tipoIds,
+                                   @Param("llegada") LocalDate llegada, @Param("salida") LocalDate salida);
 }
