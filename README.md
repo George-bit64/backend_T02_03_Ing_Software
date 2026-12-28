@@ -179,7 +179,7 @@ Después del primer ingreso, actualiza la cédula y el correo del usuario `admin
 | GET | `/api/v1/reglas-contables/{id}` | Consultar regla contable | ADMINISTRADOR, CONTADOR |
 | PUT | `/api/v1/reglas-contables/{id}` | Editar regla contable | ADMINISTRADOR, CONTADOR |
 | POST | `/api/v1/clientes` | Registrar cliente | ADMINISTRADOR, RECEPCIONISTA |
-| GET | `/api/v1/clientes` | Listar clientes (paginado); `busqueda` filtra por parte de la identificación o de los nombres | ADMINISTRADOR, RECEPCIONISTA |
+| GET | `/api/v1/clientes` | Listar clientes (paginado); `busqueda` filtra por parte de la identificación o de los nombres o razón social, sin distinguir mayúsculas ni tildes | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/clientes/{id}` | Consultar cliente | ADMINISTRADOR, RECEPCIONISTA |
 | PUT | `/api/v1/clientes/{id}` | Editar cliente | ADMINISTRADOR, RECEPCIONISTA |
 | POST | `/api/v1/clientes/{id}/solicitudes-datos` | Registrar una solicitud de eliminación o rectificación de datos | ADMINISTRADOR, RECEPCIONISTA |

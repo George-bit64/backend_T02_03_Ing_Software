@@ -135,8 +135,7 @@ class ClienteServiceImplTest {
         PageRequest esperado = PageRequest.of(1, 5, Sort.by("nombresRazonSocial", "id"));
         PageRequest pedido = PageRequest.of(1, 5, Sort.by("telefono"));
         when(repo.findAll(esperado)).thenReturn(new PageImpl<>(List.of(c, c)));
-        when(repo.findByIdentificacionContainingIgnoreCaseOrNombresRazonSocialContainingIgnoreCase(
-                "orig", "orig", esperado)).thenReturn(new PageImpl<>(List.of(c)));
+        when(repo.buscar("orig", esperado)).thenReturn(new PageImpl<>(List.of(c)));
 
         assertEquals(2, service.listar(null, pedido).size());
         assertEquals(2, service.listar("  ", pedido).size());

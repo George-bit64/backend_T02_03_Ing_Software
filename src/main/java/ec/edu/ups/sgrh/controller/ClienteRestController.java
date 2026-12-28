@@ -74,7 +74,7 @@ public class ClienteRestController {
     @GetMapping
     @Operation(summary = "Listar o buscar clientes",
             description = "Listado paginado (page y size), ordenado por nombre. Con busqueda filtra por identificación "
-                    + "o por nombres, con coincidencia parcial y sin distinguir mayúsculas.")
+                    + "o por nombres o razón social, con coincidencia parcial y sin distinguir mayúsculas ni tildes.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Página de clientes",
                     content = @Content(schema = @Schema(implementation = ClienteResponseRest.class)))

@@ -15,6 +15,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -40,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -225,9 +227,61 @@ class Modulo4IntegracionTest {
                 .andExpect(jsonPath("$.data[*].nombresRazonSocial", contains("Zoila Buscada Uno")));
         pedir(get(CLIENTES).param("busqueda", "buscada").param("size", "1").param("page", "1"))
                 .andExpect(jsonPath("$.data[*].identificacion", contains("BUS777")));
-        // Los comodines de LIKE se buscan como texto.
-        pedir(get(CLIENTES).param("busqueda", "%")).andExpect(jsonPath("$.data").isEmpty());
-        pedir(get(CLIENTES).param("busqueda", "BUS_77")).andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    private void busca(String texto, String... identificaciones) throws Exception {
+        pedir(get(CLIENTES).param("busqueda", texto))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].identificacion", contains(identificaciones)));
+    }
+
+    @Test
+    void laBusquedaPorNombresNoDistingueTildesNiMayusculas() throws Exception {
+        crear("PASAPORTE", "TIL001", "Íñigo Quiñónez");
+        crear("PASAPORTE", "TIL002", "PEDRO QUINONEZ");
+        crear("PASAPORTE", "TIL003", "Pingüino Tíldez S.A.");
+
+        for (String texto : List.of("quinonez", "Quiñónez", "QUIÑÓNEZ", "quiñonez")) {
+            pedir(get(CLIENTES).param("busqueda", texto))
+                    .andExpect(jsonPath("$.data[*].identificacion", containsInAnyOrder("TIL001", "TIL002")));
+        }
+        busca("iñigo", "TIL001");
+        busca("PINGUINO TILDEZ", "TIL003");
+        busca("til003", "TIL003");
+        pedir(get(CLIENTES + "/" + clienteRepository.buscar("TIL001", PageRequest.of(0, 1)).getContent().getFirst()
+                .getId())).andExpect(jsonPath("$.data[0].nombresRazonSocial").value("Íñigo Quiñónez"));
+    }
+
+    @Test
+    void laBusquedaSinTildesConservaPaginacionYOrden() throws Exception {
+        crear("PASAPORTE", "PAG003", "Paginación C");
+        crear("PASAPORTE", "PAG001", "PAGINACION A");
+        crear("PASAPORTE", "PAG002", "Paginacion B");
+
+        for (int pagina = 0; pagina < 3; pagina++) {
+            pedir(get(CLIENTES).param("busqueda", "paginación").param("size", "1")
+                    .param("page", String.valueOf(pagina)))
+                    .andExpect(jsonPath("$.data[*].identificacion", contains("PAG00" + (pagina + 1))));
+        }
+        var primera = clienteRepository.buscar("paginacion", PageRequest.of(0, 2));
+        assertEquals(3, primera.getTotalElements());
+        assertEquals(2, primera.getTotalPages());
+    }
+
+    @Test
+    void losComodinesSeBuscanComoTexto() throws Exception {
+        crear("PASAPORTE", "COM001", "Comodín 100% Real");
+        crear("PASAPORTE", "COM002", "Comodín guion_bajo");
+        crear("PASAPORTE", "COM003", "Comodín barra\\\\inversa");
+        crear("PASAPORTE", "COM004", "Comodín 1000 guionxbajo");
+
+        busca("comodin 100%", "COM001");
+        busca("guion_bajo", "COM002");
+        busca("barra\\inversa", "COM003");
+        // unaccent convierte el signo de ancho completo en %: debe seguir siendo texto.
+        busca("100％", "COM001");
+        pedir(get(CLIENTES).param("busqueda", "comodin%real")).andExpect(jsonPath("$.data").isEmpty());
+        pedir(get(CLIENTES).param("busqueda", "COM00_")).andExpect(jsonPath("$.data").isEmpty());
     }
 
     @Test

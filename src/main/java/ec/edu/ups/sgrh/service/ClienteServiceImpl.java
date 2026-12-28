@@ -50,10 +50,7 @@ public class ClienteServiceImpl implements ClienteService {
         if (busqueda == null || busqueda.isBlank()) {
             clientes = clienteRepository.findAll(pagina);
         } else {
-            String texto = busqueda.strip();
-            clientes = clienteRepository
-                    .findByIdentificacionContainingIgnoreCaseOrNombresRazonSocialContainingIgnoreCase(
-                            texto, texto, pagina);
+            clientes = clienteRepository.buscar(busqueda.strip(), pagina);
         }
         return clientes.map(ClienteServiceImpl::aResponse).getContent();
     }
