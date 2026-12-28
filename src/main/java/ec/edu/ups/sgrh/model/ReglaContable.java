@@ -16,7 +16,7 @@ import java.util.UUID;
 
 /**
  * Parametrización contable: qué cuentas se cargan y se abonan en cada operación, y según la forma
- * de pago cuando aplica. La usará la generación automática de asientos (RF-25).
+ * de pago cuando aplica. La usa la generación automática de asientos (RF-25).
  */
 @Entity
 @Table(name = "regla_contable")

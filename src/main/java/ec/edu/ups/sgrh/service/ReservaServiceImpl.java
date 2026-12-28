@@ -15,12 +15,14 @@ import ec.edu.ups.sgrh.model.ReservaHabitacion;
 import ec.edu.ups.sgrh.model.Tarifa;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
+import ec.edu.ups.sgrh.repository.PagoRepository;
 import ec.edu.ups.sgrh.repository.ParametroHotelRepository;
 import ec.edu.ups.sgrh.repository.ReservaHabitacionRepository;
 import ec.edu.ups.sgrh.repository.ReservaRepository;
 import ec.edu.ups.sgrh.repository.TarifaRepository;
 import ec.edu.ups.sgrh.repository.TipoHabitacionRepository;
 import ec.edu.ups.sgrh.repository.UsuarioRepository;
+import ec.edu.ups.sgrh.request.PagoRequest;
 import ec.edu.ups.sgrh.request.ReservaRequest;
 import ec.edu.ups.sgrh.response.NochePrecioResponse;
 import ec.edu.ups.sgrh.response.ReservaHabitacionResponse;
@@ -68,6 +70,8 @@ public class ReservaServiceImpl implements ReservaService {
     private final ClienteRepository clienteRepository;
     private final UsuarioRepository usuarioRepository;
     private final ParametroHotelRepository parametroHotelRepository;
+    private final PagoRepository pagoRepository;
+    private final PagoService pagoService;
     private final RegistroBitacoraService bitacora;
     private final Clock clock;
     private final SecureRandom aleatorio = new SecureRandom();
@@ -80,6 +84,7 @@ public class ReservaServiceImpl implements ReservaService {
                               ClienteRepository clienteRepository,
                               UsuarioRepository usuarioRepository,
                               ParametroHotelRepository parametroHotelRepository,
+                              PagoRepository pagoRepository, PagoService pagoService,
                               RegistroBitacoraService bitacora, Clock clock) {
         this.reservaRepository = reservaRepository;
         this.reservaHabitacionRepository = reservaHabitacionRepository;
@@ -89,6 +94,8 @@ public class ReservaServiceImpl implements ReservaService {
         this.clienteRepository = clienteRepository;
         this.usuarioRepository = usuarioRepository;
         this.parametroHotelRepository = parametroHotelRepository;
+        this.pagoRepository = pagoRepository;
+        this.pagoService = pagoService;
         this.bitacora = bitacora;
         this.clock = clock;
     }
@@ -102,33 +109,63 @@ public class ReservaServiceImpl implements ReservaService {
         ParametroHotel parametro = parametroHotelRepository
                 .findFirstByVigenteDesdeLessThanEqualOrderByVigenteDesdeDesc(OffsetDateTime.now(clock))
                 .orElseThrow(() -> new ReglaNegocioException("No hay parámetros del hotel configurados"));
+        Reserva reserva = guardar(request, cliente, parametro, actorId);
+        bitacora.registrar(actorId, AccionBitacora.CREAR, ENTIDAD, reserva.getId().toString());
+        BigDecimal pagado = registrarAnticipo(reserva, request.anticipo(), actorId);
+        return aResponse(reserva, reserva.getHabitaciones(), pagado);
+    }
+
+    /** Solo aquí un bloqueo no obtenido significa que la habitación no está disponible. */
+    private Reserva guardar(ReservaRequest request, Cliente cliente, ParametroHotel parametro, UUID actorId) {
         try {
-            List<Habitacion> habitaciones = bloquearHabitaciones(request.habitacionIds());
-            validarCapacidad(request, habitaciones);
-            verificarDisponibles(request, habitaciones);
-
-            Reserva reserva = new Reserva();
-            reserva.setCliente(cliente);
-            reserva.setUsuario(usuarioRepository.getReferenceById(actorId));
-            reserva.setParametro(parametro);
-            reserva.setCodigo(generarCodigo());
-            reserva.setFechaLlegada(request.fechaLlegada());
-            reserva.setFechaSalida(request.fechaSalida());
-            reserva.setAdultos(request.adultos());
-            reserva.setNinos(request.ninos());
-            reserva.setCanal(request.canal());
-            reserva.setEstado(EstadoReserva.PENDIENTE);
-            reserva.setObservaciones(request.observaciones() == null ? "" : request.observaciones().strip());
-            asignarHabitaciones(reserva, habitaciones);
-
-            // Se escribe ya, para que un choque con ex_sin_solape o un interbloqueo ocurra aquí dentro.
-            Reserva guardada = reservaRepository.saveAndFlush(reserva);
-            bitacora.registrar(actorId, AccionBitacora.CREAR, ENTIDAD, guardada.getId().toString());
-            return aResponse(guardada, guardada.getHabitaciones());
+            return ocuparHabitaciones(request, cliente, parametro, actorId);
         } catch (PessimisticLockingFailureException ex) {
             // PostgreSQL puede resolver dos reservas simultáneas con un interbloqueo (40P01) en lugar
             // de 23P01. Aquí significa lo mismo: otra operación se quedó con la habitación.
             throw noDisponible();
+        }
+    }
+
+    private Reserva ocuparHabitaciones(ReservaRequest request, Cliente cliente, ParametroHotel parametro,
+                                       UUID actorId) {
+        List<Habitacion> habitaciones = bloquearHabitaciones(request.habitacionIds());
+        validarCapacidad(request, habitaciones);
+        verificarDisponibles(request, habitaciones);
+
+        Reserva reserva = new Reserva();
+        reserva.setCliente(cliente);
+        reserva.setUsuario(usuarioRepository.getReferenceById(actorId));
+        reserva.setParametro(parametro);
+        reserva.setCodigo(generarCodigo());
+        reserva.setFechaLlegada(request.fechaLlegada());
+        reserva.setFechaSalida(request.fechaSalida());
+        reserva.setAdultos(request.adultos());
+        reserva.setNinos(request.ninos());
+        reserva.setCanal(request.canal());
+        reserva.setEstado(EstadoReserva.PENDIENTE);
+        reserva.setObservaciones(request.observaciones() == null ? "" : request.observaciones().strip());
+        asignarHabitaciones(reserva, habitaciones);
+
+        // Se escribe ya, para que un choque con ex_sin_solape o un interbloqueo ocurra aquí dentro.
+        return reservaRepository.saveAndFlush(reserva);
+    }
+
+    /**
+     * Registra el anticipo en la misma transacción: si falla, tampoco se crea la reserva. Puede
+     * dejarla CONFIRMADA (RN-04).
+     *
+     * @return lo pagado, cero si no hay anticipo
+     */
+    private BigDecimal registrarAnticipo(Reserva reserva, PagoRequest anticipo, UUID actorId) {
+        if (anticipo == null) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            return pagoService.registrar(reserva.getId(), anticipo, actorId).valor();
+        } catch (ReglaNegocioException ex) {
+            // El campo se nombra como en esta petición: anticipo.valor, anticipo.formaPago.
+            throw new ReglaNegocioException(ex.getMessage(),
+                    ex.getCampo() == null ? "anticipo" : "anticipo." + ex.getCampo());
         }
     }
 
@@ -137,7 +174,8 @@ public class ReservaServiceImpl implements ReservaService {
     public ReservaResponse obtener(UUID id) {
         Reserva reserva = reservaRepository.buscarConParametros(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("La reserva no existe"));
-        return aResponse(reserva, reservaHabitacionRepository.buscarPorReservas(List.of(id)));
+        return aResponse(reserva, reservaHabitacionRepository.buscarPorReservas(List.of(id)),
+                pagoRepository.sumarPorReserva(id));
     }
 
     @Override
@@ -151,11 +189,16 @@ public class ReservaServiceImpl implements ReservaService {
         List<Reserva> reservas = reservaRepository.buscar(desde == null ? SIN_DESDE : desde,
                 hasta == null ? SIN_HASTA : hasta, estado == null ? null : EstadoReserva.valueOf(estado),
                 pagina).getContent();
-        // Una sola consulta para las habitaciones y noches de toda la página.
+        List<UUID> ids = reservas.stream().map(Reserva::getId).toList();
+        // Una consulta para las habitaciones y noches de toda la página, y otra para sus pagos.
         Map<UUID, List<ReservaHabitacion>> habitaciones = reservaHabitacionRepository
-                .buscarPorReservas(reservas.stream().map(Reserva::getId).toList()).stream()
+                .buscarPorReservas(ids).stream()
                 .collect(Collectors.groupingBy(rh -> rh.getReserva().getId()));
-        return reservas.stream().map(r -> aResponse(r, habitaciones.getOrDefault(r.getId(), List.of()))).toList();
+        Map<UUID, BigDecimal> pagado = pagoRepository.sumarPorReservas(ids).stream()
+                .collect(Collectors.toMap(PagoRepository.TotalPagado::getReservaId,
+                        PagoRepository.TotalPagado::getValor));
+        return reservas.stream().map(r -> aResponse(r, habitaciones.getOrDefault(r.getId(), List.of()),
+                pagado.getOrDefault(r.getId(), BigDecimal.ZERO))).toList();
     }
 
     /** Reglas que no dependen de la base de datos. */
@@ -239,8 +282,9 @@ public class ReservaServiceImpl implements ReservaService {
         return new ConflictoException(MensajesError.HABITACION_NO_DISPONIBLE, CAMPO_HABITACIONES);
     }
 
-    /** El total y el saldo se calculan aquí; todavía no hay pagos, así que el saldo es el total. */
-    private static ReservaResponse aResponse(Reserva r, Collection<ReservaHabitacion> asignadas) {
+    /** El total y el saldo se calculan aquí; no se guardan. */
+    private static ReservaResponse aResponse(Reserva r, Collection<ReservaHabitacion> asignadas,
+                                             BigDecimal pagado) {
         BigDecimal porcentajeIva = r.getParametro().getPorcentajeIva();
         List<ReservaHabitacionResponse> habitaciones = asignadas.stream()
                 .sorted(Comparator.comparing(rh -> rh.getHabitacion().getNumero()))
@@ -250,7 +294,7 @@ public class ReservaServiceImpl implements ReservaService {
         return new ReservaResponse(r.getId(), r.getCodigo(), r.getEstado().name(), r.getCliente().getId(),
                 r.getFechaLlegada(), r.getFechaSalida(), r.getAdultos(), r.getNinos(), r.getCanal().name(),
                 r.getObservaciones(), habitaciones, importes.subtotal(), porcentajeIva, importes.iva(),
-                importes.total(), importes.total());
+                importes.total(), importes.total().subtract(pagado));
     }
 
     private static ReservaHabitacionResponse aResponse(ReservaHabitacion rh, BigDecimal porcentajeIva) {

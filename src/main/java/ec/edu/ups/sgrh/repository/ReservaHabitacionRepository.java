@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -28,4 +29,8 @@ public interface ReservaHabitacionRepository extends JpaRepository<ReservaHabita
             """)
     boolean existeSuperpuesta(@Param("habitacionIds") Collection<UUID> habitacionIds,
                               @Param("llegada") LocalDate llegada, @Param("salida") LocalDate salida);
+
+    /** Suma de los precios guardados de todas las noches de la reserva, sin IVA. */
+    @Query("select coalesce(sum(n.precio), 0) from NocheReserva n where n.reservaHabitacion.reserva.id = :reservaId")
+    BigDecimal sumarPrecios(@Param("reservaId") UUID reservaId);
 }

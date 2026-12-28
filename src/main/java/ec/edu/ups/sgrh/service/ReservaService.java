@@ -13,7 +13,10 @@ import java.util.UUID;
  */
 public interface ReservaService {
 
-    /** Crea la reserva en estado PENDIENTE con los parámetros vigentes. */
+    /**
+     * Crea la reserva con los parámetros vigentes y, si se indica, registra su anticipo en la misma
+     * transacción. Queda PENDIENTE, o CONFIRMADA si el anticipo alcanza el mínimo (RN-04).
+     */
     ReservaResponse crear(ReservaRequest request, UUID actorId);
 
     ReservaResponse obtener(UUID id);

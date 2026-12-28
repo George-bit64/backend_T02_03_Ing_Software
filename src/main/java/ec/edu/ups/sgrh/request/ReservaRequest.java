@@ -2,6 +2,7 @@ package ec.edu.ups.sgrh.request;
 
 import ec.edu.ups.sgrh.model.CanalReserva;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -46,7 +47,12 @@ public record ReservaRequest(
 
         @Schema(description = "Observaciones, opcionales", example = "Llegan después de las 20:00", nullable = true)
         @Size(max = 1000, message = "Las observaciones admiten hasta 1000 caracteres")
-        String observaciones) {
+        String observaciones,
+
+        @Schema(description = "Anticipo, opcional. Si no se puede registrar, tampoco se crea la reserva",
+                nullable = true)
+        @Valid
+        PagoRequest anticipo) {
 
     /** Sin observaciones: pueden contener datos personales (RNF-07). */
     @Override

@@ -7,6 +7,7 @@ import ec.edu.ups.sgrh.model.CanalReserva;
 import ec.edu.ups.sgrh.model.Cliente;
 import ec.edu.ups.sgrh.model.EstadoHabitacion;
 import ec.edu.ups.sgrh.model.EstadoReserva;
+import ec.edu.ups.sgrh.model.FormaPago;
 import ec.edu.ups.sgrh.model.Habitacion;
 import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
@@ -14,13 +15,16 @@ import ec.edu.ups.sgrh.model.Tarifa;
 import ec.edu.ups.sgrh.model.TipoHabitacion;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
+import ec.edu.ups.sgrh.repository.PagoRepository;
 import ec.edu.ups.sgrh.repository.ParametroHotelRepository;
 import ec.edu.ups.sgrh.repository.ReservaHabitacionRepository;
 import ec.edu.ups.sgrh.repository.ReservaRepository;
 import ec.edu.ups.sgrh.repository.TarifaRepository;
 import ec.edu.ups.sgrh.repository.TipoHabitacionRepository;
 import ec.edu.ups.sgrh.repository.UsuarioRepository;
+import ec.edu.ups.sgrh.request.PagoRequest;
 import ec.edu.ups.sgrh.request.ReservaRequest;
+import ec.edu.ups.sgrh.response.PagoResponse;
 import ec.edu.ups.sgrh.response.ReservaResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,6 +75,8 @@ class ReservaServiceImplTest {
     private HabitacionRepository habitaciones;
     private TarifaRepository tarifas;
     private ParametroHotelRepository parametros;
+    private PagoRepository pagos;
+    private PagoService pagoService;
     private RegistroBitacoraService bitacora;
     private ReservaServiceImpl service;
     private Habitacion h1;
@@ -84,10 +90,12 @@ class ReservaServiceImplTest {
         habitaciones = mock(HabitacionRepository.class);
         tarifas = mock(TarifaRepository.class);
         parametros = mock(ParametroHotelRepository.class);
+        pagos = mock(PagoRepository.class);
+        pagoService = mock(PagoService.class);
         bitacora = mock(RegistroBitacoraService.class);
         ClienteRepository clientes = mock(ClienteRepository.class);
         service = new ReservaServiceImpl(repo, asignadas, habitaciones, mock(TipoHabitacionRepository.class), tarifas,
-                clientes, mock(UsuarioRepository.class), parametros, bitacora, RELOJ);
+                clientes, mock(UsuarioRepository.class), parametros, pagos, pagoService, bitacora, RELOJ);
 
         Cliente cliente = new Cliente();
         cliente.setId(clienteId);
@@ -126,7 +134,7 @@ class ReservaServiceImplTest {
     }
 
     private ReservaRequest request(List<UUID> ids, LocalDate llegada, LocalDate salida, int adultos, int ninos) {
-        return new ReservaRequest(clienteId, ids, llegada, salida, adultos, ninos, CanalReserva.TELEFONO, null);
+        return new ReservaRequest(clienteId, ids, llegada, salida, adultos, ninos, CanalReserva.TELEFONO, null, null);
     }
 
     private ReservaRequest valida() {
@@ -180,7 +188,7 @@ class ReservaServiceImplTest {
         rechaza(request(List.of(h1.getId(), h1.getId()), HOY, HOY.plusDays(1), 1, 0), "habitacionIds");
         rechaza(request(List.of(h1.getId(), h2.getId(), UUID.randomUUID()), HOY, HOY.plusDays(1), 1, 0),
                 "habitacionIds");
-        rechaza(new ReservaRequest(UUID.randomUUID(), una, HOY, HOY.plusDays(1), 1, 0, CanalReserva.CORREO, ""),
+        rechaza(new ReservaRequest(UUID.randomUUID(), una, HOY, HOY.plusDays(1), 1, 0, CanalReserva.CORREO, "", null),
                 "clienteId");
         rechaza(request(una, HOY, HOY.plusDays(1), 2, 1), null);
         rechaza(request(una, HOY, HOY.plusDays(1), Integer.MAX_VALUE, Integer.MAX_VALUE), null);
@@ -238,7 +246,7 @@ class ReservaServiceImplTest {
     @Test
     void ningunToStringMuestraLasObservaciones() {
         ReservaRequest request = new ReservaRequest(clienteId, List.of(h1.getId()), HOY, HOY.plusDays(1), 1, 0,
-                CanalReserva.WHATSAPP, "Dato privado");
+                CanalReserva.WHATSAPP, "Dato privado", null);
         ReservaResponse response = service.crear(request, actor);
         assertEquals("Dato privado", response.observaciones());
         ArgumentCaptor<Reserva> captor = ArgumentCaptor.forClass(Reserva.class);
@@ -246,5 +254,38 @@ class ReservaServiceImplTest {
         for (Object o : List.of(request, response, captor.getValue())) {
             assertFalse(o.toString().contains("privado"));
         }
+    }
+
+    private ReservaRequest conAnticipo(PagoRequest anticipo) {
+        return new ReservaRequest(clienteId, List.of(h1.getId()), HOY, HOY.plusDays(2), 1, 0,
+                CanalReserva.TELEFONO, null, anticipo);
+    }
+
+    @Test
+    void elAnticipoSeRestaDelSaldo() {
+        PagoRequest anticipo = new PagoRequest(FormaPago.EFECTIVO, new BigDecimal("40.00"), null);
+        when(pagoService.registrar(any(), any(), any())).thenReturn(new PagoResponse(null, null, actor, "EFECTIVO",
+                new BigDecimal("40.00"), null, "", "CONFIRMADA", null, null));
+        ReservaResponse r = service.crear(conAnticipo(anticipo), actor);
+        verify(pagoService).registrar(r.id(), anticipo, actor);
+        assertEquals(new BigDecimal("115.00"), r.total());
+        assertEquals(new BigDecimal("75.00"), r.saldo());
+    }
+
+    @Test
+    void losErroresDelAnticipoConservanSuMensaje() {
+        PagoRequest anticipo = new PagoRequest(FormaPago.EFECTIVO, BigDecimal.ONE, null);
+        when(pagoService.registrar(any(), any(), any()))
+                .thenThrow(new ReglaNegocioException("mensaje", "valor"))
+                .thenThrow(new ReglaNegocioException("mensaje"))
+                .thenThrow(new CannotAcquireLockException("40P01"));
+        for (String campo : List.of("anticipo.valor", "anticipo")) {
+            ReglaNegocioException ex = assertThrows(ReglaNegocioException.class,
+                    () -> service.crear(conAnticipo(anticipo), actor));
+            assertEquals("mensaje", ex.getMessage());
+            assertEquals(campo, ex.getCampo());
+        }
+        // Un interbloqueo del pago no es "Habitación no disponible".
+        assertThrows(CannotAcquireLockException.class, () -> service.crear(conAnticipo(anticipo), actor));
     }
 }

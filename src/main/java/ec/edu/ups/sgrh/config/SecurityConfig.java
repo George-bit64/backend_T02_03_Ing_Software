@@ -70,7 +70,7 @@ public class SecurityConfig {
                                 "/api/v1/tipos-habitacion", "/api/v1/tipos-habitacion/**",
                                 "/api/v1/tarifas", "/api/v1/tarifas/**")
                         .hasRole("ADMINISTRADOR")
-                        // Disponibilidad y reservas (RF-10, RF-11): el Contador solo consulta reservas.
+                        // Disponibilidad, reservas y pagos (RF-10, RF-11, RF-21): el Contador solo consulta.
                         .requestMatchers(HttpMethod.GET, "/api/v1/reservas", "/api/v1/reservas/**")
                         .hasAnyRole("ADMINISTRADOR", "RECEPCIONISTA", "CONTADOR")
                         .requestMatchers("/api/v1/reservas", "/api/v1/reservas/**",

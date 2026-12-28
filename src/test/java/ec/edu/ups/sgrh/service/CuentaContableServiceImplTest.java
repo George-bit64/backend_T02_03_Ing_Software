@@ -6,6 +6,7 @@ import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.CuentaContable;
 import ec.edu.ups.sgrh.model.TipoCuenta;
 import ec.edu.ups.sgrh.repository.CuentaContableRepository;
+import ec.edu.ups.sgrh.repository.LineaAsientoRepository;
 import ec.edu.ups.sgrh.repository.ReglaContableRepository;
 import ec.edu.ups.sgrh.request.CuentaContableActualizarRequest;
 import ec.edu.ups.sgrh.request.CuentaContableCrearRequest;
@@ -40,6 +41,7 @@ class CuentaContableServiceImplTest {
 
     private CuentaContableRepository repo;
     private ReglaContableRepository reglas;
+    private LineaAsientoRepository lineas;
     private RegistroBitacoraService bitacora;
     private CuentaContableServiceImpl service;
 
@@ -47,8 +49,9 @@ class CuentaContableServiceImplTest {
     void preparar() {
         repo = mock(CuentaContableRepository.class);
         reglas = mock(ReglaContableRepository.class);
+        lineas = mock(LineaAsientoRepository.class);
         bitacora = mock(RegistroBitacoraService.class);
-        service = new CuentaContableServiceImpl(repo, reglas, bitacora);
+        service = new CuentaContableServiceImpl(repo, reglas, lineas, bitacora);
         when(repo.save(any(CuentaContable.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -256,5 +259,19 @@ class CuentaContableServiceImplTest {
 
         verify(repo).delete(cuenta);
         verify(bitacora).registrar(actor, AccionBitacora.ELIMINAR, "CuentaContable", "1");
+    }
+
+    @Test
+    void conMovimientosNoSeEliminaNiDejaDeSerDeMovimiento() {
+        existente("1.1.01", null, true);
+        when(lineas.existsByCuentaCodigo("1.1.01")).thenReturn(true);
+
+        assertTrue(assertThrows(ConflictoException.class, () -> service.eliminar("1.1.01", UUID.randomUUID()))
+                .getMessage().contains("movimientos"));
+        assertTrue(assertThrows(ConflictoException.class,
+                () -> service.actualizar("1.1.01", editarRequest(null, false), UUID.randomUUID()))
+                .getMessage().contains("movimientos"));
+        verify(repo, never()).delete(any());
+        verify(repo, never()).save(any());
     }
 }

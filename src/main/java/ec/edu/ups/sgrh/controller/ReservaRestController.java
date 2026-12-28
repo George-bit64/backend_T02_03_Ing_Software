@@ -55,8 +55,9 @@ public class ReservaRestController {
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'RECEPCIONISTA')")
     @Operation(summary = "Crear reserva",
-            description = "Administrador y Recepcionista. Se crea PENDIENTE, con un código único y el precio de "
-                    + "cada noche según la tarifa de esa fecha.")
+            description = "Administrador y Recepcionista. Se crea con un código único y el precio de cada noche "
+                    + "según la tarifa de esa fecha. Queda PENDIENTE, o CONFIRMADA si el anticipo opcional "
+                    + "alcanza el mínimo. Si el anticipo no se puede registrar, la reserva no se crea.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Reserva creada",
                     content = @Content(schema = @Schema(implementation = ReservaResponseRest.class))),
@@ -67,8 +68,8 @@ public class ReservaRestController {
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "422",
                     description = "Fechas inválidas, sin adultos, huéspedes sobre la capacidad, cliente o "
-                    + "habitación inexistente, habitación repetida, noche sin tarifa, o el hotel no tiene "
-                    + "parámetros configurados",
+                    + "habitación inexistente, habitación repetida, noche sin tarifa, el hotel no tiene "
+                    + "parámetros configurados, o el anticipo no es válido o no tiene regla contable",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class)))
     })
     public ResponseEntity<ReservaResponseRest> crear(

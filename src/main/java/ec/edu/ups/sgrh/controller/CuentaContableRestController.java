@@ -134,8 +134,8 @@ public class CuentaContableRestController {
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "404", description = "La cuenta no existe",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
-            @ApiResponse(responseCode = "409", description = "La cuenta se usa en reglas contables y debe "
-                    + "seguir siendo de movimiento, o tiene subcuentas y no puede ser de movimiento",
+            @ApiResponse(responseCode = "409", description = "La cuenta tiene movimientos o reglas contables y "
+                    + "debe seguir siendo de movimiento, o tiene subcuentas y no puede ser de movimiento",
                     content = @Content(schema = @Schema(implementation = ResponseRest.class))),
             @ApiResponse(responseCode = "422", description = "La cuenta padre no existe, es de movimiento, es "
                     + "la misma cuenta o una de sus subcuentas; o el código no empieza por el del padre y un punto",

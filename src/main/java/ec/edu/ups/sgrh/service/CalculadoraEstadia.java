@@ -67,8 +67,13 @@ final class CalculadoraEstadia {
     /** El IVA se calcula una sola vez, sobre la suma de los precios. */
     static Importes importes(Collection<BigDecimal> precios, BigDecimal porcentajeIva) {
         BigDecimal subtotal = redondear(precios.stream().reduce(BigDecimal.ZERO, BigDecimal::add));
-        BigDecimal iva = redondear(subtotal.multiply(porcentajeIva).divide(CIEN));
+        BigDecimal iva = porcentaje(subtotal, porcentajeIva);
         return new Importes(subtotal, iva, subtotal.add(iva));
+    }
+
+    /** Porcentaje de un importe: sirve para el IVA y para el anticipo mínimo (RN-04). */
+    static BigDecimal porcentaje(BigDecimal importe, BigDecimal porcentaje) {
+        return redondear(importe.multiply(porcentaje).divide(CIEN));
     }
 
     private static BigDecimal redondear(BigDecimal valor) {

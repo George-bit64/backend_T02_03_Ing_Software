@@ -5,6 +5,7 @@ import ec.edu.ups.sgrh.exception.RecursoNoEncontradoException;
 import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.CuentaContable;
 import ec.edu.ups.sgrh.repository.CuentaContableRepository;
+import ec.edu.ups.sgrh.repository.LineaAsientoRepository;
 import ec.edu.ups.sgrh.repository.ReglaContableRepository;
 import ec.edu.ups.sgrh.request.CuentaContableActualizarRequest;
 import ec.edu.ups.sgrh.request.CuentaContableCrearRequest;
@@ -28,13 +29,16 @@ public class CuentaContableServiceImpl implements CuentaContableService {
 
     private final CuentaContableRepository cuentaContableRepository;
     private final ReglaContableRepository reglaContableRepository;
+    private final LineaAsientoRepository lineaAsientoRepository;
     private final RegistroBitacoraService bitacora;
 
     public CuentaContableServiceImpl(CuentaContableRepository cuentaContableRepository,
                                      ReglaContableRepository reglaContableRepository,
+                                     LineaAsientoRepository lineaAsientoRepository,
                                      RegistroBitacoraService bitacora) {
         this.cuentaContableRepository = cuentaContableRepository;
         this.reglaContableRepository = reglaContableRepository;
+        this.lineaAsientoRepository = lineaAsientoRepository;
         this.bitacora = bitacora;
     }
 
@@ -94,6 +98,7 @@ public class CuentaContableServiceImpl implements CuentaContableService {
             throw new ConflictoException("Una cuenta con subcuentas no puede ser de movimiento", "esMovimiento");
         }
         if (cuenta.isEsMovimiento() && !request.esMovimiento()) {
+            verificarSinMovimientos(codigo, "Una cuenta con movimientos debe seguir siendo de movimiento");
             verificarSinReglas(codigo, "Una cuenta usada en reglas contables debe seguir siendo de movimiento");
         }
         cuenta.setCuentaPadre(padre);
@@ -119,8 +124,8 @@ public class CuentaContableServiceImpl implements CuentaContableService {
     }
 
     /**
-     * RF-03: no se elimina una cuenta en uso. Los movimientos (LINEA_ASIENTO y GASTO) aún no
-     * existen: los módulos 7 y 10 deben agregar aquí su comprobación, con un mensaje propio.
+     * RF-03: no se elimina una cuenta en uso. GASTO aún no existe: el módulo 10 debe agregar aquí
+     * su comprobación, con un mensaje propio.
      * La garantía final son las claves foráneas hacia cuenta_contable, sin borrado en cascada;
      * su violación se traduce a 409 en GlobalExceptionHandler.
      */
@@ -131,6 +136,7 @@ public class CuentaContableServiceImpl implements CuentaContableService {
         if (cuentaContableRepository.existsByCuentaPadreCodigo(codigo)) {
             throw new ConflictoException("No se puede eliminar una cuenta con subcuentas");
         }
+        verificarSinMovimientos(codigo, "No se puede eliminar una cuenta con movimientos");
         verificarSinReglas(codigo, "No se puede eliminar una cuenta usada en reglas contables");
         cuentaContableRepository.delete(cuenta);
         bitacora.registrar(actorId, AccionBitacora.ELIMINAR, ENTIDAD, codigo);
@@ -179,6 +185,12 @@ public class CuentaContableServiceImpl implements CuentaContableService {
                 throw new ReglaNegocioException(
                         "La cuenta padre no puede ser la misma cuenta ni una de sus subcuentas", "cuentaPadreCodigo");
             }
+        }
+    }
+
+    private void verificarSinMovimientos(String codigo, String mensaje) {
+        if (lineaAsientoRepository.existsByCuentaCodigo(codigo)) {
+            throw new ConflictoException(mensaje);
         }
     }
 
