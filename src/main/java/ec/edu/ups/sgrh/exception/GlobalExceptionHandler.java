@@ -12,6 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -38,7 +39,8 @@ import java.util.Objects;
 /**
  * Traduce toda excepción a una respuesta {@link ResponseRest} con el código HTTP de la sección 2
  * de CLAUDE.md. Nunca devuelve trazas, SQL ni nombres de restricciones: el detalle de los
- * errores 500 solo va al log.
+ * errores 500 solo va al log. Siempre responde en JSON, aunque la petición solo acepte otro formato,
+ * como PDF al exportar un reporte.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -212,7 +214,7 @@ public class GlobalExceptionHandler {
         LOG.warn("Solicitud rechazada con HTTP {}: {}", estado.value(), ex.getClass().getSimpleName());
         ResponseRest<Object> respuesta = new ResponseRest<>();
         respuesta.agregarError(new ErrorRest(estado.value(), mensajePara(ex, estado), campo));
-        return ResponseEntity.status(estado).body(respuesta);
+        return ResponseEntity.status(estado).contentType(MediaType.APPLICATION_JSON).body(respuesta);
     }
 
     private static String mensajePara(ErrorResponse ex, HttpStatusCode estado) {
@@ -251,7 +253,7 @@ public class GlobalExceptionHandler {
     private static ResponseEntity<ResponseRest<Object>> responder(HttpStatus estado, List<ErrorRest> errores) {
         ResponseRest<Object> respuesta = new ResponseRest<>();
         respuesta.setErrors(errores);
-        return ResponseEntity.status(estado).body(respuesta);
+        return ResponseEntity.status(estado).contentType(MediaType.APPLICATION_JSON).body(respuesta);
     }
 
     private static String ultimoNodo(Path ruta) {

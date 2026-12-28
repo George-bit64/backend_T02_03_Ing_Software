@@ -350,15 +350,27 @@ class Modulo11IntegracionTest {
             String mensual = medir(tiempos, "ocupacion?agrupacion=MENSUAL&" + rango);
             assertEquals(100.0, JsonPath.<Number>read(mensual, "$.data[0].total.porcentajeOcupacion").doubleValue());
         }
+        // RNF-02 limita los reportes mensuales. El año completo (29 280 filas) solo se mide.
+        for (String formato : List.of("PDF", "XLSX")) {
+            for (String reporte : List.of("libro-diario", "huespedes")) {
+                String exportacion = reporte + "/exportacion?formato=" + formato + "&desde=2024-";
+                medir(tiempos, exportacion + "05-01&hasta=2024-05-31");
+                medir(tiempos, exportacion + "01-01&hasta=2024-12-31", Long.MAX_VALUE);
+            }
+        }
         System.out.println(tiempos);
     }
 
     private String medir(StringBuilder tiempos, String reporte) throws Exception {
+        return medir(tiempos, reporte, LIMITE_MS);
+    }
+
+    private String medir(StringBuilder tiempos, String reporte, long limite) throws Exception {
         long inicio = System.nanoTime();
         String respuesta = cuerpo("GERENTE", reporte);
         long ms = (System.nanoTime() - inicio) / 1_000_000;
         tiempos.append(String.format("%n  %5d ms  %s", ms, reporte));
-        assertTrue(ms < LIMITE_MS, reporte + ": " + ms + " ms");
+        assertTrue(ms < limite, reporte + ": " + ms + " ms");
         return respuesta;
     }
 

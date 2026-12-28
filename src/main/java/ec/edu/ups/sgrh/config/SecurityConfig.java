@@ -99,8 +99,8 @@ public class SecurityConfig {
                         // Gastos (RF-24).
                         .requestMatchers("/api/v1/gastos", "/api/v1/gastos/**")
                         .hasAnyRole("ADMINISTRADOR", "GERENTE", "CONTADOR")
-                        // Reportes (RF-26, RF-27, RF-28): el Contador solo ve el libro diario.
-                        .requestMatchers("/api/v1/reportes/libro-diario")
+                        // Reportes y su exportación (RF-26 a RF-29): el Contador solo ve el libro diario.
+                        .requestMatchers("/api/v1/reportes/libro-diario", "/api/v1/reportes/libro-diario/exportacion")
                         .hasAnyRole("ADMINISTRADOR", "GERENTE", "CONTADOR")
                         .requestMatchers("/api/v1/reportes", "/api/v1/reportes/**")
                         .hasAnyRole("ADMINISTRADOR", "GERENTE")
