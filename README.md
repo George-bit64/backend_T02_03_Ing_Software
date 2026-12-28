@@ -265,6 +265,12 @@ Las cuentas son de ejemplo: todas deben existir, estar activas y ser de movimien
 
    En Swagger UI, usa el botón **Authorize** y pega el token.
 
+En cada petición se comprueba en la base que el usuario sigue activo y se usa su perfil actual:
+
+- Si se desactiva al usuario, su token deja de valer al instante (`401`).
+- Si cambia su perfil, el mismo token pasa a tener los permisos nuevos.
+- El bloqueo por 5 intentos fallidos impide volver a iniciar sesión, pero no cierra las sesiones abiertas.
+
 ## Endpoints disponibles
 
 | Método | Ruta | Descripción | Perfil autorizado |
@@ -387,4 +393,6 @@ Reglas que aplican hoy:
 - Los reportes incluyen las dos fechas del rango, que no puede superar 366 días, y no se paginan: sus totales son los de todo el rango.
 - El registro de huéspedes usa la fecha real de check-in en `America/Guayaquil`. Si el huésped sigue alojado, `salida` es nula y `salidaPrevista` indica la fecha de la reserva.
 - La ocupación cuenta las noches de reservas `EN_CURSO` o `FINALIZADA`, con precios sin IVA (de una `FINALIZADA`, solo las anteriores a la fecha del check-out: tras una salida anticipada, las noches restantes no cuentan ni suman), frente al total actual de habitaciones, sin descontar las que están en mantenimiento. No admite fechas posteriores a hoy.
+- Siempre queda al menos un Administrador activo, aunque dos se desactiven o se cambien el perfil entre sí a la vez: el segundo recibe `409`.
+- Las cuentas contables se bloquean mientras se usan: una subcuenta, una regla, un pago o un gasto no pueden guardarse con una cuenta que otra operación está cambiando. Los pagos y gastos no se esperan entre sí por usar las mismas cuentas.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
