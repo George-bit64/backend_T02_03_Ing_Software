@@ -7,6 +7,7 @@ public final class AccionBitacora {
 
     public static final String CREAR = "CREAR";
     public static final String MODIFICAR = "MODIFICAR";
+    public static final String ELIMINAR = "ELIMINAR";
     public static final String ACTIVAR = "ACTIVAR";
     public static final String DESACTIVAR = "DESACTIVAR";
     public static final String DESBLOQUEAR = "DESBLOQUEAR";

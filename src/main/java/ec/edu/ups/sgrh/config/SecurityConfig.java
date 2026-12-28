@@ -52,6 +52,10 @@ public class SecurityConfig {
                         // Gestión de usuarios y parámetros: solo Administrador (SRS 2.7, RF-01, RF-04).
                         .requestMatchers("/api/v1/usuarios", "/api/v1/usuarios/**").hasRole("ADMINISTRADOR")
                         .requestMatchers("/api/v1/parametros", "/api/v1/parametros/**").hasRole("ADMINISTRADOR")
+                        // Plan de cuentas y reglas contables: Administrador y Contador (SRS 2.7, RF-03).
+                        .requestMatchers("/api/v1/cuentas-contables", "/api/v1/cuentas-contables/**",
+                                "/api/v1/reglas-contables", "/api/v1/reglas-contables/**")
+                        .hasAnyRole("ADMINISTRADOR", "CONTADOR")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
