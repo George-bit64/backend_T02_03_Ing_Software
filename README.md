@@ -79,12 +79,12 @@ Primero se construyó la base del backend:
 - **Habitaciones:** tipos de habitación, habitaciones con su mantenimiento y tarifas por temporada (RF-09).
 - **Disponibilidad y reservas:** habitaciones libres con su precio por noche, creación y consulta de reservas, y protección contra la sobre-reserva (RF-10, RF-11, RF-12).
 - **Pagos:** anticipos y pagos parciales o totales, cada uno con su ingreso y su asiento contable, y confirmación automática de la reserva (RF-21, RF-23, RF-25).
+- **Ciclo de la reserva:** modificación, cancelación con penalidad, check-in con registro de huéspedes, check-out y limpieza de habitaciones (RF-14, RF-15, RF-17, RF-18).
 
 ### Pendiente
 
 | Módulo | Requerimientos |
 |---|---|
-| Ciclo de la reserva: modificación, cancelación, check-in y check-out | RF-14, RF-15, RF-17, RF-18 |
 | Facturación electrónica | RF-19, RF-20 |
 | Gastos con su asiento contable | RF-24, RF-25 |
 | Reportes: libro diario, huéspedes y ocupación | RF-26, RF-27, RF-28 |
@@ -205,6 +205,7 @@ Las cuentas son de ejemplo: ambas deben existir, estar activas y ser de movimien
 | GET | `/api/v1/habitaciones/{id}` | Consultar habitación | ADMINISTRADOR, RECEPCIONISTA, AMA_DE_LLAVES |
 | PUT | `/api/v1/habitaciones/{id}` | Editar habitación | ADMINISTRADOR |
 | PATCH | `/api/v1/habitaciones/{id}/mantenimiento` | Iniciar o terminar el mantenimiento | ADMINISTRADOR |
+| PATCH | `/api/v1/habitaciones/{id}/limpieza` | Terminar la limpieza: de `EN_LIMPIEZA` a `DISPONIBLE` | ADMINISTRADOR, AMA_DE_LLAVES |
 | POST | `/api/v1/tarifas` | Crear tarifa | ADMINISTRADOR |
 | GET | `/api/v1/tarifas` | Listar tarifas (paginado); filtro `tipoId` | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/tarifas/{id}` | Consultar tarifa | ADMINISTRADOR, RECEPCIONISTA |
@@ -213,6 +214,10 @@ Las cuentas son de ejemplo: ambas deben existir, estar activas y ser de movimien
 | POST | `/api/v1/reservas` | Crear reserva, con `anticipo` opcional | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/reservas` | Listar reservas (paginado); filtros `desde`, `hasta` y `estado` | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 | GET | `/api/v1/reservas/{id}` | Consultar reserva | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
+| PUT | `/api/v1/reservas/{id}` | Modificar fechas, habitaciones y huéspedes | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/reservas/{id}/cancelacion` | Cancelar; `sinPenalidad` solo para ADMINISTRADOR y GERENTE | ADMINISTRADOR, GERENTE, RECEPCIONISTA |
+| POST | `/api/v1/reservas/{id}/check-in` | Registrar los huéspedes y ocupar las habitaciones | ADMINISTRADOR, RECEPCIONISTA |
+| POST | `/api/v1/reservas/{id}/check-out` | Registrar la salida; `autorizarSaldo` solo para ADMINISTRADOR y GERENTE | ADMINISTRADOR, GERENTE, RECEPCIONISTA |
 | POST | `/api/v1/reservas/{id}/pagos` | Registrar un pago; devuelve el saldo actualizado | ADMINISTRADOR, RECEPCIONISTA |
 | GET | `/api/v1/reservas/{id}/pagos` | Listar los pagos de la reserva (paginado) | ADMINISTRADOR, RECEPCIONISTA, CONTADOR |
 
@@ -240,5 +245,9 @@ Reglas que aplican hoy:
 - Una reserva `PENDIENTE` pasa a `CONFIRMADA` cuando sus pagos alcanzan el porcentaje de anticipo de los parámetros con los que se creó.
 - Cada pago genera un ingreso y un asiento cuadrado de dos líneas. Si algo falla, no se guarda nada; tampoco la reserva, si el pago era su anticipo.
 - El asiento usa la regla `PAGO` de la forma de pago; si no hay, la regla `PAGO` sin forma de pago. Debe haber exactamente una.
-- Una cuenta contable con movimientos no se puede eliminar ni dejar de ser de movimiento.
+- Una cuenta contable con movimientos no se puede eliminar, cambiar de tipo ni dejar de ser de movimiento.
+- Una reserva solo se modifica o cancela si está `PENDIENTE` o `CONFIRMADA`. Al modificarla se recalculan todas sus noches con las tarifas actuales, y el nuevo total no puede ser menor que lo pagado.
+- Una cancelación con menos horas de anticipación que las permitidas genera una penalidad sobre lo pagado, según los parámetros de la reserva. No hay devoluciones.
+- El check-in se hace en la fecha de llegada, con la reserva `CONFIRMADA`, las habitaciones `DISPONIBLE` y exactamente un huésped titular.
+- El check-out exige saldo cero, o la autorización de un Gerente o Administrador. Un saldo autorizado ya no se puede cobrar después.
 - Toda creación, modificación o eliminación queda registrada en la bitácora.
