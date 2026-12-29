@@ -21,10 +21,17 @@ import ec.edu.ups.sgrh.request.FacturaRequest;
 import ec.edu.ups.sgrh.response.FacturaResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
@@ -33,10 +40,12 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -335,5 +344,55 @@ class FacturaServiceImplTest {
         assertThrows(RecursoNoEncontradoException.class, () -> service.obtener(id));
         assertThrows(RecursoNoEncontradoException.class, () -> service.reenviar(id, actor));
         assertThrows(RecursoNoEncontradoException.class, () -> service.listar(id, null));
+    }
+
+    // ---------- Consulta ----------
+
+    @Test
+    void obtenerYListarDevuelvenLosDatosGuardados() {
+        existe(EstadoFactura.AUTORIZADA, 2);
+        OffsetDateTime emision = OffsetDateTime.now(RELOJ);
+        guardada.setCliente(reserva.getCliente());
+        guardada.setNumero("001-001-000000007");
+        guardada.setFechaEmision(emision);
+        guardada.setSubtotal(new BigDecimal("100.00"));
+        guardada.setDescuento(new BigDecimal("0.00"));
+        guardada.setIva(new BigDecimal("15.00"));
+        guardada.setTotal(new BigDecimal("115.00"));
+        guardada.setNumeroAutorizacion("AUT-7");
+        when(reservas.existsById(reservaId)).thenReturn(true);
+        when(facturas.findByReservaId(reservaId, PageRequest.of(1, 5, Sort.by("numero"))))
+                .thenReturn(new PageImpl<>(List.of(guardada)));
+        FacturaResponse esperada = new FacturaResponse(guardada.getId(), reservaId, reserva.getCliente().getId(),
+                "001-001-000000007", emision, new BigDecimal("100.00"), new BigDecimal("0.00"),
+                new BigDecimal("15.00"), new BigDecimal("115.00"), "AUTORIZADA", "AUT-7", 2, null);
+        assertThat(service.obtener(guardada.getId())).isEqualTo(esperada);
+        assertThat(service.listar(reservaId, PageRequest.of(1, 5, Sort.by("total")))).containsExactly(esperada);
+        verifyNoInteractions(bitacora, sri);
+    }
+
+    // ---------- Concurrencia y datos personales ----------
+
+    /** De dos emisiones simultáneas, la segunda espera y ya encuentra la factura de la primera. */
+    @Test
+    void emitirBloqueaLaReservaAntesDeBuscarUnaFacturaVigente() {
+        service.emitir(reservaId, null, actor);
+        InOrder orden = inOrder(reservas, facturas);
+        orden.verify(reservas).buscarConBloqueo(reservaId);
+        orden.verify(facturas).existsByReservaIdAndEstadoNotIn(reservaId,
+                EnumSet.of(EstadoFactura.ANULADA, EstadoFactura.RECHAZADA));
+        orden.verify(facturas).saveAndFlush(any());
+    }
+
+    /** RNF-07: el mensaje de la excepción puede incluir el XML, que lleva los datos del cliente. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void elLogDeUnFalloDelSriNoMuestraDatosDelCliente(CapturedOutput salida) {
+        when(sri.enviar(any())).thenAnswer(inv -> {
+            throw new IllegalStateException("sin conexión: " + inv.getArgument(0));
+        });
+        FacturaResponse r = service.emitir(reservaId, null, actor);
+        assertThat(salida).contains(r.id().toString(), "IllegalStateException")
+                .doesNotContain("Ficticia", "PAS123");
     }
 }
