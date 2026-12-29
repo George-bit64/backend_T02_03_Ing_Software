@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -36,11 +38,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -189,5 +195,65 @@ class PagoServiceImplTest {
         for (Object o : List.of(pago, r, new PagoRequest(FormaPago.TARJETA, BigDecimal.ONE, "Dato privado"))) {
             assertFalse(o.toString().contains("privado"));
         }
+    }
+
+    /** El reloj marca las 10:00 del día siguiente a la llegada: la hora límite, con check-out a las 10:00. */
+    private void conLimite(EstadoReserva estado, LocalTime horaCheckOut) {
+        reserva.setEstado(estado);
+        reserva.setFechaLlegada(LocalDate.of(2026, 12, 27));
+        reserva.getParametro().setHoraCheckOut(horaCheckOut);
+    }
+
+    /** RF-16: el pago de una reserva vencida acabaría en un No-show. */
+    @ParameterizedTest
+    @EnumSource(value = EstadoReserva.class, names = {"PENDIENTE", "CONFIRMADA"})
+    void conElPlazoDeCheckInVencidoNoSeCobra(EstadoReserva estado) {
+        conLimite(estado, LocalTime.of(9, 59));
+        assertThatExceptionOfType(ConflictoException.class).isThrownBy(() -> pagar("38.35"))
+                .withMessageStartingWith("El plazo de check-in venció el 2026-12-28 a las 09:59");
+        assertThat(reserva.getEstado()).isEqualTo(estado);
+        noGuardaNada();
+    }
+
+    @Test
+    void enLaHoraLimiteExactaTodaviaSeCobra() {
+        conLimite(EstadoReserva.PENDIENTE, LocalTime.of(10, 0));
+        assertThat(pagar("38.35").estadoReserva()).isEqualTo("CONFIRMADA");
+    }
+
+    @Test
+    void unaReservaEnCursoNoTieneEseLimite() {
+        conLimite(EstadoReserva.EN_CURSO, LocalTime.of(9, 59));
+        assertThat(pagar("38.35").saldoReserva()).isEqualByComparingTo("0");
+        verify(contabilidad).registrarIngreso(any(Pago.class));
+    }
+
+    /** RF-21: con la reserva bloqueada, dos pagos simultáneos no superan el total. */
+    @Test
+    void bloqueaLaReservaAntesDeSumarLosPagosYGuarda() {
+        PagoResponse r = service.registrar(reservaId,
+                new PagoRequest(FormaPago.TRANSFERENCIA, new BigDecimal("5.5"), " TR-1 "), actor);
+
+        ArgumentCaptor<Pago> captor = ArgumentCaptor.forClass(Pago.class);
+        InOrder orden = inOrder(reservas, pagos, contabilidad, bitacora);
+        orden.verify(reservas).buscarConBloqueo(reservaId);
+        orden.verify(pagos).sumarPorReserva(reservaId);
+        orden.verify(pagos).save(captor.capture());
+        orden.verify(contabilidad).registrarIngreso(captor.getValue());
+        orden.verify(bitacora).registrar(actor, AccionBitacora.CREAR, "Pago", r.id().toString());
+        assertThat(captor.getValue()).extracting(Pago::getReserva, Pago::getFormaPago, Pago::getValor,
+                        Pago::getReferencia)
+                .containsExactly(reserva, FormaPago.TRANSFERENCIA, new BigDecimal("5.50"), "TR-1");
+        assertThat(captor.getValue().getFecha()).isEqualTo("2026-12-28T10:00:00-05:00");
+    }
+
+    /** RF-23, RF-25: sin asiento no hay pago; el error llega para deshacer la transacción. */
+    @Test
+    void siFallaElAsientoNoSeConfirmaLaReservaNiQuedaBitacora() {
+        ReglaNegocioException error = new ReglaNegocioException("No hay regla contable", "formaPago");
+        doThrow(error).when(contabilidad).registrarIngreso(any(Pago.class));
+        assertThatExceptionOfType(ReglaNegocioException.class).isThrownBy(() -> pagar("38.35")).isSameAs(error);
+        assertThat(reserva.getEstado()).isEqualTo(EstadoReserva.PENDIENTE);
+        verifyNoInteractions(bitacora, notificaciones);
     }
 }
