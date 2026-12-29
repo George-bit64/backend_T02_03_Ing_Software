@@ -15,6 +15,7 @@ import ec.edu.ups.sgrh.model.ParametroHotel;
 import ec.edu.ups.sgrh.model.Reserva;
 import ec.edu.ups.sgrh.model.Tarifa;
 import ec.edu.ups.sgrh.model.TipoHabitacion;
+import ec.edu.ups.sgrh.model.Usuario;
 import ec.edu.ups.sgrh.repository.CancelacionRepository;
 import ec.edu.ups.sgrh.repository.ClienteRepository;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
@@ -39,6 +40,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.PageImpl;
@@ -56,6 +58,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -65,11 +69,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class ReservaServiceImplTest {
@@ -461,5 +468,113 @@ class ReservaServiceImplTest {
         r.setFechaLlegada(llegada);
         r.setFechaSalida(llegada.plusDays(1));
         return r;
+    }
+
+    // ---------- Consultas, bloqueos y tarea del No-show ----------
+
+    private record Pagado(UUID getReservaId, BigDecimal getValor) implements PagoRepository.TotalPagado {
+    }
+
+    @Test
+    void obtenerCalculaElTotalYElSaldoYOrdenaLasHabitaciones() {
+        Reserva r = existente(EstadoReserva.CONFIRMADA, "40.00");
+        r.agregarHabitacion(h2).agregarNoche(HOY.plusDays(2), new BigDecimal("80.00"));
+        when(repo.buscarConParametros(r.getId())).thenReturn(Optional.of(r));
+        when(asignadas.buscarPorReservas(List.of(r.getId()))).thenReturn(r.getHabitaciones().reversed());
+
+        ReservaResponse res = service.obtener(r.getId());
+
+        assertThat(res).extracting(ReservaResponse::codigo, ReservaResponse::estado, ReservaResponse::subtotal,
+                        ReservaResponse::iva, ReservaResponse::total, ReservaResponse::saldo, ReservaResponse::aviso)
+                .containsExactly("RES-ABCD2345", "CONFIRMADA", new BigDecimal("130.00"), new BigDecimal("19.50"),
+                        new BigDecimal("149.50"), new BigDecimal("109.50"), null);
+        assertThat(res.habitaciones()).extracting(h -> h.numero(), h -> h.subtotal())
+                .containsExactly(tuple("101", new BigDecimal("50.00")), tuple("102", new BigDecimal("80.00")));
+    }
+
+    /** Las habitaciones y los pagos se piden una vez para toda la página: cada uno va a su reserva. */
+    @Test
+    void listarAsignaACadaReservaSusHabitacionesYSusPagos() {
+        Reserva conPago = existente(EstadoReserva.CONFIRMADA, "0");
+        Reserva sinPago = existente(EstadoReserva.PENDIENTE, "0");
+        sinPago.agregarHabitacion(h2).agregarNoche(HOY.plusDays(2), new BigDecimal("80.00"));
+        List<UUID> ids = List.of(conPago.getId(), sinPago.getId());
+        PageRequest pagina = PageRequest.of(0, 5, Sort.by("fechaLlegada", "codigo"));
+        when(repo.buscar(HOY, LocalDate.of(9999, 12, 31), null, pagina))
+                .thenReturn(new PageImpl<>(List.of(conPago, sinPago)));
+        when(asignadas.buscarPorReservas(ids)).thenReturn(List.of(sinPago.getHabitaciones().getLast(),
+                conPago.getHabitaciones().getFirst(), sinPago.getHabitaciones().getFirst()));
+        when(pagos.sumarPorReservas(ids)).thenReturn(List.of(new Pagado(conPago.getId(), new BigDecimal("20.00"))));
+
+        assertThat(service.listar(HOY, null, null, PageRequest.of(0, 5)))
+                .extracting(ReservaResponse::id, res -> res.habitaciones().size(), ReservaResponse::total,
+                        ReservaResponse::saldo)
+                .containsExactly(
+                        tuple(conPago.getId(), 1, new BigDecimal("57.50"), new BigDecimal("37.50")),
+                        tuple(sinPago.getId(), 2, new BigDecimal("149.50"), new BigDecimal("149.50")));
+    }
+
+    /** RF-12: la disponibilidad se consulta con las habitaciones ya bloqueadas. */
+    @Test
+    void crearBloqueaLasHabitacionesAntesDeConsultarYGuardar() {
+        service.crear(valida(), actor);
+        InOrder orden = inOrder(habitaciones, asignadas, repo, bitacora);
+        orden.verify(habitaciones).bloquearEnOrden(Set.of(h1.getId()));
+        orden.verify(asignadas).existeSuperpuesta(List.of(h1.getId()), HOY, HOY.plusDays(2));
+        orden.verify(repo).saveAndFlush(any(Reserva.class));
+        orden.verify(bitacora).registrar(eq(actor), eq(AccionBitacora.CREAR), eq("Reserva"), anyString());
+    }
+
+    /** La reserva se bloquea antes que sus habitaciones, igual que en los pagos y el check-in. */
+    @Test
+    void cancelarBloqueaLaReservaLuegoSusHabitacionesYDespuesGuarda() {
+        Reserva r = existente(EstadoReserva.CONFIRMADA, "0");
+        service.cancelar(r.getId(), new CancelacionRequest("Motivo", null), actor);
+        InOrder orden = inOrder(repo, habitaciones, pagos, cancelaciones);
+        orden.verify(repo).buscarConBloqueo(r.getId());
+        orden.verify(habitaciones).bloquearEnOrden(List.of(h1.getId()));
+        orden.verify(pagos).sumarPorReserva(r.getId());
+        orden.verify(cancelaciones).save(any(Cancelacion.class));
+    }
+
+    /** En la hora exacta todavía se admite el check-in: ni siquiera se bloquea la reserva. */
+    @ParameterizedTest
+    @CsvSource({"22:00, CONFIRMADA", "21:59, NO_SHOW"})
+    void elNoShowSoloSeMarcaPasadaLaHoraLimite(LocalTime horaCheckOut, EstadoReserva esperado) {
+        parametro.setHoraCheckOut(horaCheckOut);
+        Reserva r = confirmada(HOY.minusDays(1));
+        r.agregarHabitacion(h1);
+        when(repo.buscarConLlegadaAnterior(EstadoReserva.CONFIRMADA, HOY)).thenReturn(List.of(r));
+        when(repo.buscarConBloqueo(r.getId())).thenReturn(Optional.of(r));
+
+        service.marcarNoShow();
+
+        boolean vencida = esperado == EstadoReserva.NO_SHOW;
+        assertThat(r.getEstado()).isEqualTo(esperado);
+        assertThat(r.getHabitaciones().getFirst().isActiva()).isEqualTo(!vencida);
+        verify(repo, vencida ? times(1) : never()).buscarConBloqueo(r.getId());
+        verify(bitacora, vencida ? times(1) : never()).registrar(Usuario.ID_SISTEMA, AccionBitacora.NO_SHOW,
+                "Reserva", r.getId().toString());
+        // No genera penalidad ni toca el estado físico de la habitación.
+        verifyNoInteractions(cancelaciones);
+        assertThat(h1.getEstado()).isEqualTo(EstadoHabitacion.DISPONIBLE);
+    }
+
+    @Test
+    void unaReservaConErrorNoDetieneElNoShowDeLasDemas() {
+        parametro.setHoraCheckOut(LocalTime.of(12, 0));
+        Reserva conError = confirmada(HOY.minusDays(2));
+        Reserva siguiente = confirmada(HOY.minusDays(1));
+        when(repo.buscarConLlegadaAnterior(EstadoReserva.CONFIRMADA, HOY)).thenReturn(List.of(conError, siguiente));
+        when(repo.buscarConBloqueo(conError.getId())).thenThrow(new CannotAcquireLockException("55P03"));
+        when(repo.buscarConBloqueo(siguiente.getId())).thenReturn(Optional.of(siguiente));
+
+        service.marcarNoShow();
+
+        assertThat(conError.getEstado()).isEqualTo(EstadoReserva.CONFIRMADA);
+        assertThat(siguiente.getEstado()).isEqualTo(EstadoReserva.NO_SHOW);
+        verify(bitacora).registrar(Usuario.ID_SISTEMA, AccionBitacora.NO_SHOW, "Reserva",
+                siguiente.getId().toString());
+        verifyNoMoreInteractions(bitacora);
     }
 }
