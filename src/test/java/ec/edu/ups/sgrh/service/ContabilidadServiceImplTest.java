@@ -18,16 +18,23 @@ import ec.edu.ups.sgrh.repository.ReglaContableRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -38,8 +45,9 @@ class ContabilidadServiceImplTest {
     private final IngresoRepository ingresos = mock(IngresoRepository.class);
     private final AsientoContableRepository asientos = mock(AsientoContableRepository.class);
     private final ReglaContableRepository reglas = mock(ReglaContableRepository.class);
-    private final ContabilidadServiceImpl service = new ContabilidadServiceImpl(ingresos, asientos, reglas,
-            mock(CuentaContableRepository.class));
+    private final CuentaContableRepository cuentas = mock(CuentaContableRepository.class);
+    private final ContabilidadServiceImpl service =
+            new ContabilidadServiceImpl(ingresos, asientos, reglas, cuentas);
     private final Pago pago = new Pago();
 
     @BeforeEach
@@ -197,5 +205,58 @@ class ContabilidadServiceImplTest {
         assertEquals(campo,
                 assertThrows(ReglaNegocioException.class, () -> service.registrarGasto(gasto())).getCampo());
         verifyNoInteractions(asientos);
+    }
+
+    // ---------- Bloqueos y transacción (A-08, RF-21, RF-25) ----------
+
+    /** Hasta confirmar el asiento, nadie puede desactivar sus cuentas. */
+    @Test
+    void elIngresoBloqueaSusDosCuentasALaVezAntesDeGuardar() {
+        deEfectivo(regla("1.1"));
+        service.registrarIngreso(pago);
+        InOrder orden = inOrder(cuentas, ingresos, asientos);
+        orden.verify(cuentas).bloquearCompartidoEnOrden(List.of("1.1", "4.1"));
+        orden.verify(ingresos).save(any());
+        orden.verify(asientos).save(any());
+    }
+
+    @Test
+    void elGastoVuelveABloquearLaCuentaDelHaberAntesDeGuardar() {
+        reglasDeGasto(List.of(regla("9.9")));
+        service.registrarGasto(gasto());
+        InOrder orden = inOrder(cuentas, asientos);
+        orden.verify(cuentas).bloquearCompartidoEnOrden(List.of("4.1"));
+        orden.verify(asientos).save(any());
+    }
+
+    /** Todas en una sola llamada, para que el orden sea siempre el mismo y no haya interbloqueos. */
+    @Test
+    void bloquearCuentasGastoIncluyeLaDelGastoYLasDelHaberAplicables() {
+        ReglaContable otra = regla("1.1");
+        otra.setCuentaHaber(cuenta("1.2"));
+        ReglaContable general = regla("1.1");
+        general.setCuentaHaber(cuenta("1.3"));
+        reglasDeGasto(List.of(regla("1.1"), otra), general);
+        service.bloquearCuentasGasto("5.1", FormaPago.EFECTIVO);
+        verify(cuentas).bloquearCompartidoEnOrden(Set.of("5.1", "4.1", "1.2"));
+
+        reglasDeGasto(List.of(), general);
+        service.bloquearCuentasGasto("5.1", FormaPago.EFECTIVO);
+        verify(cuentas).bloquearCompartidoEnOrden(Set.of("5.1", "1.3"));
+
+        // Sin reglas no falla aquí: el rechazo lo da registrarGasto.
+        reglasDeGasto(List.of());
+        service.bloquearCuentasGasto("5.1", FormaPago.EFECTIVO);
+        verify(cuentas).bloquearCompartidoEnOrden(Set.of("5.1"));
+        verifyNoInteractions(ingresos, asientos);
+    }
+
+    /** Pago, ingreso y asiento se guardan juntos: se exige la transacción de quien llama. */
+    @Test
+    void todasLasOperacionesExigenUnaTransaccionYaAbierta() {
+        assertThat(ContabilidadServiceImpl.class.getDeclaredMethods())
+                .filteredOn(metodo -> Modifier.isPublic(metodo.getModifiers())).hasSize(3)
+                .allSatisfy(metodo -> assertThat(metodo.getAnnotation(Transactional.class).propagation())
+                        .isEqualTo(Propagation.MANDATORY));
     }
 }

@@ -13,6 +13,7 @@ import ec.edu.ups.sgrh.request.CuentaContableCrearRequest;
 import ec.edu.ups.sgrh.response.CuentaContableResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -30,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -289,5 +292,55 @@ class CuentaContableServiceImplTest {
 
         when(lineas.existsByCuentaCodigo("1.1.01")).thenReturn(false);
         assertEquals("ACTIVO", service.actualizar("1.1.01", editarRequest(null, true), UUID.randomUUID()).tipo());
+    }
+
+    @Test
+    void obtenerYListarDevuelvenTodosLosDatosDeLaCuenta() {
+        CuentaContable raiz = existente("1", null, false);
+        CuentaContable hija = existente("1.1", raiz, true);
+        hija.setActivo(false);
+        PageRequest pagina = PageRequest.of(0, 5, Sort.by("codigo"));
+        when(repo.findAll(pagina)).thenReturn(new PageImpl<>(List.of(raiz, hija)));
+        CuentaContableResponse esperada =
+                new CuentaContableResponse("1.1", "1", "Cuenta 1.1", "ACTIVO", true, false);
+        assertThat(service.obtener("1.1")).isEqualTo(esperada);
+        assertThat(service.listar(false, pagina)).containsExactly(
+                new CuentaContableResponse("1", null, "Cuenta 1", "ACTIVO", false, true), esperada);
+    }
+
+    /** A-08: se bloquean todas a la vez y antes de validar, para que nada cambie hasta guardar. */
+    @Test
+    void cadaCambioBloqueaSusCuentasAntesDeValidarYGuardar() {
+        existente("1", null, false);
+        CuentaContable cuenta = existente("1.1", null, true);
+        InOrder orden = inOrder(repo, lineas, reglas);
+
+        service.crear(crearRequest("1.2", "1"), actor);
+        orden.verify(repo).bloquearEnOrden(List.of("1"));
+        orden.verify(repo).save(any());
+
+        service.actualizar("1.1", editarRequest("1", false), actor);
+        orden.verify(repo).bloquearEnOrden(List.of("1.1", "1"));
+        orden.verify(lineas).existsByCuentaCodigo("1.1");
+        orden.verify(reglas).existsByCuentaDebeCodigoOrCuentaHaberCodigo("1.1", "1.1");
+        orden.verify(repo).save(cuenta);
+
+        service.cambiarActivo("1.1", false, actor);
+        orden.verify(repo).bloquearEnOrden(List.of("1.1"));
+        orden.verify(reglas).existsByCuentaDebeCodigoOrCuentaHaberCodigo("1.1", "1.1");
+        orden.verify(repo).save(cuenta);
+
+        service.eliminar("1.1", actor);
+        orden.verify(repo).bloquearEnOrden(List.of("1.1"));
+        orden.verify(repo).existsByCuentaPadreCodigo("1.1");
+        orden.verify(lineas).existsByCuentaCodigo("1.1");
+        orden.verify(reglas).existsByCuentaDebeCodigoOrCuentaHaberCodigo("1.1", "1.1");
+        orden.verify(repo).delete(cuenta);
+    }
+
+    @Test
+    void unaCuentaRaizSeCreaSinBloquearNada() {
+        assertThat(service.crear(crearRequest("7", null), actor).cuentaPadreCodigo()).isNull();
+        verify(repo, never()).bloquearEnOrden(any());
     }
 }

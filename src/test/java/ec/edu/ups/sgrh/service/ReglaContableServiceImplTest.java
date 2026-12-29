@@ -14,6 +14,7 @@ import ec.edu.ups.sgrh.response.ReglaContableResponse;
 import jakarta.validation.constraints.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -24,10 +25,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -182,5 +185,38 @@ class ReglaContableServiceImplTest {
                 .thenReturn(new PageImpl<>(List.of(regla)));
 
         assertEquals("5.1", service.listar(PageRequest.of(0, 10, Sort.by("otra"))).getFirst().cuentaDebeCodigo());
+    }
+
+    @Test
+    void obtenerYListarDevuelvenTodosLosDatosDeLaRegla() {
+        ReglaContable general = new ReglaContable();
+        general.setId(UUID.randomUUID());
+        general.setOperacion(OperacionContable.GASTO);
+        general.setCuentaDebe(cuenta("5.1", true, true));
+        general.setCuentaHaber(cuenta("1.2", true, true));
+        when(repo.findById(general.getId())).thenReturn(Optional.of(general));
+        when(repo.findAll(PageRequest.of(1, 5, Sort.by("operacion", "formaPago", "id"))))
+                .thenReturn(new PageImpl<>(List.of(general)));
+        ReglaContableResponse esperada = new ReglaContableResponse(general.getId(), "GASTO", null, "5.1", "1.2");
+        assertThat(service.obtener(general.getId())).isEqualTo(esperada);
+        assertThat(service.listar(PageRequest.of(1, 5))).containsExactly(esperada);
+
+        general.setFormaPago(FormaPago.TARJETA);
+        assertThat(service.obtener(general.getId()).formaPago()).isEqualTo("TARJETA");
+    }
+
+    /** A-08: hasta guardar la regla, nadie puede desactivar sus cuentas. */
+    @Test
+    void crearYActualizarBloqueanLasDosCuentasALaVezAntesDeGuardar() {
+        UUID id = service.crear(request("1.1.01", "4.1.01"), actor).id();
+        ReglaContable existente = new ReglaContable();
+        existente.setId(id);
+        when(repo.findById(id)).thenReturn(Optional.of(existente));
+        service.actualizar(id, request("4.1.01", "1.1.01"), actor);
+        InOrder orden = inOrder(cuentas, repo);
+        orden.verify(cuentas).bloquearEnOrden(List.of("1.1.01", "4.1.01"));
+        orden.verify(repo).save(any());
+        orden.verify(cuentas).bloquearEnOrden(List.of("4.1.01", "1.1.01"));
+        orden.verify(repo).save(existente);
     }
 }
