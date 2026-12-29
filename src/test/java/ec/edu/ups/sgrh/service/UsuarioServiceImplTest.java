@@ -11,13 +11,22 @@ import ec.edu.ups.sgrh.request.UsuarioCrearRequest;
 import ec.edu.ups.sgrh.response.UsuarioResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -25,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -102,6 +113,8 @@ class UsuarioServiceImplTest {
         ConflictoException ex = assertThrows(ConflictoException.class,
                 () -> service.crear(crearRequest("ClaveSegura2026"), actor));
         assertEquals("cedula", ex.getCampo());
+        verify(repo, never()).save(any());
+        verifyNoInteractions(bitacora);
     }
 
     @Test
@@ -110,6 +123,8 @@ class UsuarioServiceImplTest {
         ConflictoException ex = assertThrows(ConflictoException.class,
                 () -> service.crear(crearRequest("ClaveSegura2026"), actor));
         assertEquals("usuario", ex.getCampo());
+        verify(repo, never()).save(any());
+        verifyNoInteractions(bitacora);
     }
 
     @Test
@@ -211,5 +226,110 @@ class UsuarioServiceImplTest {
         when(repo.findById(id)).thenReturn(Optional.empty());
         assertThrows(RecursoNoEncontradoException.class, () -> service.desbloquear(id, actor));
         verify(bitacora, never()).registrar(any(), anyString(), anyString(), anyString());
+    }
+
+    private static UsuarioActualizarRequest cambio(String clave, Perfil perfil) {
+        return new UsuarioActualizarRequest(" María F. López ", " 0102030400 ", " nueva@hotel.ec ", " mflopez ",
+                clave, perfil);
+    }
+
+    /** Al editar se busca el duplicado en los demás usuarios; el propio conserva sus datos. */
+    @ParameterizedTest
+    @ValueSource(strings = {"cedula", "usuario"})
+    void editarConCedulaOUsuarioDeOtroEsConflictoYNoCambiaNada(String campo) {
+        UUID id = UUID.randomUUID();
+        Usuario u = existente(id);
+        String hashAnterior = u.getClaveHash();
+        when(repo.findById(id)).thenReturn(Optional.of(u));
+        when(repo.existsByCedulaAndIdNot("0102030400", id)).thenReturn(campo.equals("cedula"));
+        when(repo.existsByUsuarioAndIdNot("mflopez", id)).thenReturn(campo.equals("usuario"));
+
+        assertThatExceptionOfType(ConflictoException.class)
+                .isThrownBy(() -> service.actualizar(id, cambio("ClaveNueva2027", Perfil.GERENTE), actor))
+                .satisfies(ex -> assertThat(ex.getCampo()).isEqualTo(campo));
+
+        assertThat(u).extracting(Usuario::getNombres, Usuario::getCedula, Usuario::getUsuario, Usuario::getPerfil,
+                        Usuario::getClaveHash)
+                .containsExactly("María López", "0102030405", "mlopez", Perfil.RECEPCIONISTA, hashAnterior);
+        verify(repo, never()).save(any());
+        verifyNoInteractions(bitacora);
+    }
+
+    @Test
+    void editarConUnaClaveValidaGuardaSoloSuHash() {
+        UUID id = UUID.randomUUID();
+        Usuario u = existente(id);
+        when(repo.findById(id)).thenReturn(Optional.of(u));
+
+        UsuarioResponse r = service.actualizar(id, cambio("ClaveNueva2027", Perfil.GERENTE), actor);
+
+        assertThat(u.getClaveHash()).isNotEqualTo("ClaveNueva2027")
+                .satisfies(hash -> assertThat(BCRYPT.matches("ClaveNueva2027", hash)).isTrue())
+                .satisfies(hash -> assertThat(BCRYPT.matches("ClaveSegura2026", hash)).isFalse());
+        assertThat(r).extracting(UsuarioResponse::nombres, UsuarioResponse::cedula, UsuarioResponse::correo,
+                        UsuarioResponse::usuario, UsuarioResponse::perfil)
+                .containsExactly("María F. López", "0102030400", "nueva@hotel.ec", "mflopez", "GERENTE");
+        verify(repo).save(u);
+        verify(bitacora).registrar(actor, AccionBitacora.MODIFICAR, "Usuario", id.toString());
+    }
+
+    /** RNF-04: el límite es 8 caracteres. */
+    @Test
+    void unaClaveDeOchoCaracteresExactosSeAcepta() {
+        UUID id = UUID.randomUUID();
+        Usuario u = existente(id);
+        when(repo.findById(id)).thenReturn(Optional.of(u));
+        service.actualizar(id, cambio("12345678", Perfil.GERENTE), actor);
+        assertThat(BCRYPT.matches("12345678", u.getClaveHash())).isTrue();
+    }
+
+    /** A-07: si se leyera antes de bloquear, dos administradores podrían desactivarse entre sí. */
+    @Test
+    void alDesactivarBloqueaALosAdministradoresAntesDeLeerYGuardar() {
+        UUID id = UUID.randomUUID();
+        Usuario admin = administradorActivo(id);
+        when(repo.countByPerfilAndActivoTrueAndIdNot(Perfil.ADMINISTRADOR, id)).thenReturn(1L);
+        service.cambiarActivo(id, false, actor);
+        verificarBloqueoAntesDeGuardar(id, admin);
+    }
+
+    @Test
+    void alQuitarElPerfilDeAdministradorBloqueaAntesDeLeerYGuardar() {
+        UUID id = UUID.randomUUID();
+        Usuario admin = administradorActivo(id);
+        when(repo.countByPerfilAndActivoTrueAndIdNot(Perfil.ADMINISTRADOR, id)).thenReturn(1L);
+        service.actualizar(id, cambio(null, Perfil.GERENTE), actor);
+        assertThat(admin.getPerfil()).isEqualTo(Perfil.GERENTE);
+        verificarBloqueoAntesDeGuardar(id, admin);
+    }
+
+    private void verificarBloqueoAntesDeGuardar(UUID id, Usuario admin) {
+        InOrder orden = inOrder(repo, bitacora);
+        orden.verify(repo).bloquearActivosPorPerfil(Perfil.ADMINISTRADOR);
+        orden.verify(repo).findById(id);
+        orden.verify(repo).countByPerfilAndActivoTrueAndIdNot(Perfil.ADMINISTRADOR, id);
+        orden.verify(repo).save(admin);
+        orden.verify(bitacora).registrar(eq(actor), anyString(), eq("Usuario"), eq(id.toString()));
+    }
+
+    @Test
+    void activarOSeguirComoAdministradorNoNecesitaElBloqueo() {
+        UUID id = UUID.randomUUID();
+        Usuario admin = administradorActivo(id);
+        service.actualizar(id, cambio(null, Perfil.ADMINISTRADOR), actor);
+        admin.setActivo(false);
+        assertThat(service.cambiarActivo(id, true, actor).activo()).isTrue();
+        verify(bitacora).registrar(actor, AccionBitacora.ACTIVAR, "Usuario", id.toString());
+        verify(repo, never()).bloquearActivosPorPerfil(any());
+    }
+
+    /** El orden que pide el cliente se ignora: permitiría ordenar por columnas internas. */
+    @Test
+    void listarUsaOrdenFijoYDevuelveLosDatosDeCadaUsuario() {
+        UUID id = UUID.randomUUID();
+        when(repo.findAll(PageRequest.of(1, 5, Sort.by("usuario")))).thenReturn(new PageImpl<>(List.of(existente(id))));
+        assertThat(service.listar(PageRequest.of(1, 5, Sort.by("claveHash")))).singleElement()
+                .isEqualTo(new UsuarioResponse(id, "María López", "0102030405", "mlopez@hotel.ec", "mlopez",
+                        "RECEPCIONISTA", true, 0, false));
     }
 }

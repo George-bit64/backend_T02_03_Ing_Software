@@ -23,6 +23,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,11 +32,13 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AuthServiceImplTest {
@@ -159,5 +163,32 @@ class AuthServiceImplTest {
         service.login(new LoginRequest("mlopez", CLAVE));
         assertEquals(0, usuario.getIntentosFallidos());
         verify(repo).save(usuario);
+    }
+
+    /** A-05: es lo que se consulta en cada petición con token. */
+    @Test
+    void elPerfilActualSoloExisteSiElUsuarioEstaActivo() {
+        assertThat(service.perfilActual(usuario.getId())).contains(Perfil.RECEPCIONISTA);
+        usuario.setPerfil(Perfil.CONTADOR);
+        assertThat(service.perfilActual(usuario.getId())).contains(Perfil.CONTADOR);
+        usuario.setActivo(false);
+        assertThat(service.perfilActual(usuario.getId())).isEmpty();
+        assertThat(service.perfilActual(UUID.randomUUID())).isEmpty();
+    }
+
+    /** El bloqueo impide iniciar sesión, pero no cierra las sesiones abiertas. */
+    @Test
+    void unaCuentaBloqueadaConservaSuPerfilActual() {
+        usuario.setIntentosFallidos(Usuario.MAX_INTENTOS_FALLIDOS);
+        assertThat(service.perfilActual(usuario.getId())).contains(Perfil.RECEPCIONISTA);
+    }
+
+    /** Otra petición bloqueó la cuenta primero: el UPDATE no afecta filas y no se repite la bitácora. */
+    @Test
+    void siElIntentoNoSeSumaNoSeRegistraOtroBloqueo() {
+        doReturn(0).when(repo).incrementarIntentosFallidos(any(UUID.class), anyInt());
+        assertThatExceptionOfType(AccesoNoAutorizadoException.class)
+                .isThrownBy(() -> service.login(new LoginRequest("mlopez", "otraClave123")));
+        verifyNoInteractions(bitacora);
     }
 }

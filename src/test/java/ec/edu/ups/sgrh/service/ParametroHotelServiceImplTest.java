@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -106,11 +108,22 @@ class ParametroHotelServiceImplTest {
 
     @Test
     void historialDevuelveTodasLasVersiones() {
-        ParametroHotel v1 = new ParametroHotel();
-        v1.setUsuario(usuarioRepo.getReferenceById(actor));
-        ParametroHotel v2 = new ParametroHotel();
-        v2.setUsuario(usuarioRepo.getReferenceById(actor));
-        when(repo.findAllByOrderByVigenteDesdeDesc(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(v2, v1)));
-        assertEquals(2, service.listarHistorial(PageRequest.of(0, 20)).size());
+        ParametroHotel v1 = version("30.00", 7200);
+        ParametroHotel v2 = version("40.00", 60);
+        when(repo.findAllByOrderByVigenteDesdeDesc(PageRequest.of(1, 20))).thenReturn(new PageImpl<>(List.of(v2, v1)));
+        assertThat(service.listarHistorial(PageRequest.of(1, 20, Sort.by("ruc"))))
+                .extracting(ParametroHotelResponse::id, ParametroHotelResponse::porcentajeAnticipo,
+                        ParametroHotelResponse::vigenteDesde)
+                .containsExactly(tuple(v2.getId(), new BigDecimal("40.00"), v2.getVigenteDesde()),
+                        tuple(v1.getId(), new BigDecimal("30.00"), v1.getVigenteDesde()));
+    }
+
+    private ParametroHotel version(String anticipo, long segundosAtras) {
+        ParametroHotel p = new ParametroHotel();
+        p.setId(UUID.randomUUID());
+        p.setUsuario(usuarioRepo.getReferenceById(actor));
+        p.setPorcentajeAnticipo(new BigDecimal(anticipo));
+        p.setVigenteDesde(OffsetDateTime.ofInstant(ahora.minusSeconds(segundosAtras), ZONA));
+        return p;
     }
 }
