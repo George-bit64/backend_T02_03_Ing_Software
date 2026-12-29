@@ -12,15 +12,19 @@ import ec.edu.ups.sgrh.request.SolicitudDatosRequest;
 import ec.edu.ups.sgrh.response.SolicitudDatosResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -112,5 +116,16 @@ class SolicitudDatosServiceImplTest {
         assertThrows(RecursoNoEncontradoException.class, () -> service.listar(otro, PageRequest.of(0, 20)));
         assertThrows(RecursoNoEncontradoException.class, () -> service.atender(otro, s.getId(), actor));
         verifyNoInteractions(bitacora);
+    }
+
+    @Test
+    void listarDevuelveLasDelClienteDeLaMasRecienteALaMasAntigua() {
+        SolicitudDatos s = existente(EstadoSolicitud.ATENDIDA);
+        when(clientes.existsById(clienteId)).thenReturn(true);
+        when(repo.findByClienteId(clienteId, PageRequest.of(1, 5, Sort.by(Sort.Order.desc("fecha"),
+                Sort.Order.asc("id"))))).thenReturn(new PageImpl<>(List.of(s)));
+        assertThat(service.listar(clienteId, PageRequest.of(1, 5, Sort.by("estado")))).containsExactly(
+                new SolicitudDatosResponse(s.getId(), clienteId, "ELIMINACION", LocalDate.of(2026, 12, 1),
+                        "ATENDIDA"));
     }
 }

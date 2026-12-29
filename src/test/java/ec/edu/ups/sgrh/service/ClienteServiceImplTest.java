@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -162,5 +163,18 @@ class ClienteServiceImplTest {
                 assertFalse(o.toString().contains(dato), o.getClass().getSimpleName());
             }
         }
+    }
+
+    @Test
+    void obtenerDevuelveTodosLosDatosDelCliente() {
+        Cliente c = existente();
+        c.setNacionalidad("Ecuatoriana");
+        c.setTelefono("0990000000");
+        c.setCorreo("ana.prueba@example.com");
+        c.setDireccion("Calle Ficticia 123");
+        c.setConsentimiento(true);
+        assertThat(service.obtener(c.getId())).isEqualTo(new ClienteResponse(c.getId(), "CEDULA", CEDULA, "Original",
+                "Ecuatoriana", "0990000000", "ana.prueba@example.com", "Calle Ficticia 123", true));
+        verifyNoInteractions(bitacora);
     }
 }

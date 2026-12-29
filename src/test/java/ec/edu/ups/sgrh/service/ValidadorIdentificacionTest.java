@@ -1,10 +1,13 @@
 package ec.edu.ups.sgrh.service;
 
+import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.TipoIdentificacion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -76,5 +79,38 @@ class ValidadorIdentificacionTest {
     void normalizaEspaciosYMayusculasDelPasaporte() {
         assertEquals("AB123", ValidadorIdentificacion.normalizar(TipoIdentificacion.PASAPORTE, " ab123 "));
         assertEquals("0102030400", ValidadorIdentificacion.normalizar(TipoIdentificacion.CEDULA, " 0102030400 "));
+    }
+
+    /** Todas tienen el verificador correcto: solo decide la provincia (01 a 24, o 30 para el exterior). */
+    @ParameterizedTest
+    @CsvSource({
+            "0002030401, false",
+            "0102030400, true",
+            "2402030403, true",
+            "2502030402, false",
+            "2902030408, false",
+            "3002030405, true",
+            "3102030404, false"
+    })
+    void limitesDeLaProvincia(String cedula, boolean valida) {
+        assertThat(ValidadorIdentificacion.esValida(TipoIdentificacion.CEDULA, cedula)).isEqualTo(valida);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "CEDULA,    0102030405,    La cédula no es válida",
+            "RUC,       0102030400000, El RUC no es válido",
+            "PASAPORTE, AB-123,        El pasaporte solo admite letras y números"
+    })
+    void validarInformaElCampoYElMensajeDeCadaTipo(TipoIdentificacion tipo, String valor, String mensaje) {
+        assertThatExceptionOfType(ReglaNegocioException.class)
+                .isThrownBy(() -> ValidadorIdentificacion.validar(tipo, valor, "huesped.identificacion"))
+                .withMessage(mensaje)
+                .satisfies(ex -> assertThat(ex.getCampo()).isEqualTo("huesped.identificacion"));
+    }
+
+    @Test
+    void validarDevuelveLaIdentificacionNormalizada() {
+        assertThat(ValidadorIdentificacion.validar(TipoIdentificacion.PASAPORTE, " ab123 ", "x")).isEqualTo("AB123");
     }
 }
