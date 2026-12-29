@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -89,5 +90,15 @@ class TipoHabitacionServiceImplTest {
         assertEquals(1, service.listar(PageRequest.of(0, 5, Sort.by("otro"))).size());
         assertEquals(id, service.obtener(id).id());
         assertThrows(RecursoNoEncontradoException.class, () -> service.obtener(UUID.randomUUID()));
+    }
+
+    @Test
+    void obtenerYListarDevuelvenTodosLosDatosDelTipo() {
+        existente.setCapacidadMaxima(1);
+        existente.setDescripcion("Una cama");
+        when(repo.findAll(PageRequest.of(1, 5, Sort.by("nombre")))).thenReturn(new PageImpl<>(List.of(existente)));
+        TipoHabitacionResponse esperado = new TipoHabitacionResponse(id, "Simple", 1, "Una cama");
+        assertThat(service.obtener(id)).isEqualTo(esperado);
+        assertThat(service.listar(PageRequest.of(1, 5, Sort.by("capacidadMaxima")))).containsExactly(esperado);
     }
 }

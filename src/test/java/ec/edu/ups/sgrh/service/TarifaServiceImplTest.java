@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -122,5 +124,40 @@ class TarifaServiceImplTest {
 
         assertEquals(0, service.listar(tipoId, PageRequest.of(0, 5, Sort.by("otro"))).size());
         assertThrows(RecursoNoEncontradoException.class, () -> service.obtener(UUID.randomUUID()));
+    }
+
+    @Test
+    void obtenerYListarDevuelvenTodosLosDatosDeLaTarifa() {
+        TipoHabitacion tipo = new TipoHabitacion();
+        tipo.setId(tipoId);
+        Tarifa t = existente();
+        t.setTipo(tipo);
+        t.setTemporada("Alta");
+        t.setFechaInicio(INICIO);
+        t.setFechaFin(FIN);
+        t.setPrecioNoche(new BigDecimal("85.50"));
+        when(repo.buscar(null, PageRequest.of(1, 5, Sort.by("tipo.nombre", "fechaInicio"))))
+                .thenReturn(new PageImpl<>(List.of(t)));
+        TarifaResponse esperada =
+                new TarifaResponse(t.getId(), tipoId, "Alta", INICIO, FIN, new BigDecimal("85.50"));
+        assertThat(service.obtener(t.getId())).isEqualTo(esperada);
+        assertThat(service.listar(null, PageRequest.of(1, 5, Sort.by("precioNoche")))).containsExactly(esperada);
+    }
+
+    /** Todo se valida antes de tocar la entidad: JPA guardaría los cambios aunque se rechace. */
+    @Test
+    void unaEdicionRechazadaNoCambiaLaTarifa() {
+        Tarifa t = existente();
+        t.setTemporada("Baja");
+        t.setPrecioNoche(new BigDecimal("40.00"));
+        TarifaRequest sinTipo = new TarifaRequest(UUID.randomUUID(), "Alta", INICIO, FIN, BigDecimal.TEN);
+        for (TarifaRequest invalida : List.of(sinTipo, request(FIN, INICIO))) {
+            assertThatExceptionOfType(ReglaNegocioException.class)
+                    .isThrownBy(() -> service.actualizar(t.getId(), invalida, actor));
+        }
+        assertThat(t).extracting(Tarifa::getTemporada, Tarifa::getPrecioNoche, Tarifa::getFechaInicio)
+                .containsExactly("Baja", new BigDecimal("40.00"), null);
+        verify(repo, never()).save(any());
+        verifyNoInteractions(bitacora);
     }
 }

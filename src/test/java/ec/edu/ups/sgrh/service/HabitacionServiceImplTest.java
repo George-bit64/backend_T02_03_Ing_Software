@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -23,9 +24,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -160,5 +164,36 @@ class HabitacionServiceImplTest {
             assertThrows(ConflictoException.class, () -> service.terminarLimpieza(id, actor));
             assertEquals(estado, existente.getEstado());
         }
+    }
+
+    @Test
+    void obtenerDevuelveTodosLosDatosDeLaHabitacion() {
+        existente.setPiso(1);
+        existente.setEstado(EstadoHabitacion.MANTENIMIENTO);
+        assertThat(service.obtener(id)).isEqualTo(new HabitacionResponse(id, tipoId, "101", 1, "MANTENIMIENTO"));
+        verifyNoInteractions(bitacora);
+    }
+
+    /** Un check-in simultáneo también cambia el estado: se lee con la fila ya bloqueada. */
+    @Test
+    void cambiarDeEstadoBloqueaLaHabitacionAntesDeGuardar() {
+        service.cambiarMantenimiento(id, true, actor);
+        existente.setEstado(EstadoHabitacion.EN_LIMPIEZA);
+        service.terminarLimpieza(id, actor);
+        InOrder orden = inOrder(repo, bitacora);
+        for (String accion : List.of(AccionBitacora.INICIAR_MANTENIMIENTO, AccionBitacora.TERMINAR_LIMPIEZA)) {
+            orden.verify(repo).buscarConBloqueo(id);
+            orden.verify(repo).save(existente);
+            orden.verify(bitacora).registrar(actor, accion, "Habitacion", id.toString());
+        }
+        verify(repo, never()).findById(any());
+    }
+
+    @Test
+    void terminarLaLimpiezaDeUnaHabitacionInexistenteNoSeEncuentra() {
+        assertThatExceptionOfType(RecursoNoEncontradoException.class)
+                .isThrownBy(() -> service.terminarLimpieza(UUID.randomUUID(), actor))
+                .withMessage("La habitación no existe");
+        verifyNoInteractions(bitacora);
     }
 }
