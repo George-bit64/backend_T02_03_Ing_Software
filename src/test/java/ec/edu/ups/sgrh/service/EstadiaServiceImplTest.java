@@ -45,9 +45,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static ec.edu.ups.sgrh.config.ClockConfig.ZONA_HOTEL;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -56,8 +56,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /** Reserva de dos habitaciones dobles, con un total de 115.00. */
@@ -150,7 +152,7 @@ class EstadiaServiceImplTest {
         checkIn(en(rh1, huesped("ab1", true), huesped("AB2", null)), en(rh2, huesped("AB3", false)));
 
         assertEquals(EstadoReserva.EN_CURSO, reserva.getEstado());
-        assertNotNull(reserva.getCheckIn());
+        assertThat(reserva.getCheckIn()).hasToString("2026-12-28T22:00-05:00");
         for (ReservaHabitacion rh : List.of(rh1, rh2)) {
             assertEquals(EstadoHabitacion.OCUPADA, rh.getHabitacion().getEstado());
             assertTrue(rh.isActiva());
@@ -266,7 +268,7 @@ class EstadiaServiceImplTest {
 
     private void verificarFinalizada() {
         assertEquals(EstadoReserva.FINALIZADA, reserva.getEstado());
-        assertNotNull(reserva.getCheckOut());
+        assertThat(reserva.getCheckOut()).hasToString("2026-12-28T22:00-05:00");
         for (ReservaHabitacion rh : List.of(rh1, rh2)) {
             assertEquals(EstadoHabitacion.EN_LIMPIEZA, rh.getHabitacion().getEstado());
             assertFalse(rh.isActiva());
@@ -293,5 +295,47 @@ class EstadiaServiceImplTest {
         service.registrarCheckOut(reservaId, true, actor);
         verificarFinalizada();
         assertSame(usuario, reserva.getAutorizadoPor());
+    }
+
+    private Huesped conocido(String nombres, String nacionalidad) {
+        Huesped h = new Huesped();
+        h.setId(UUID.randomUUID());
+        h.setTipoIdentificacion(TipoIdentificacion.PASAPORTE);
+        h.setIdentificacion("AB1");
+        h.setNombres(nombres);
+        h.setNacionalidad(nacionalidad);
+        when(huespedes.findByIdentificacionIn(List.of("AB1"))).thenReturn(List.of(h));
+        return h;
+    }
+
+    @Test
+    void unHuespedConocidoSinCambiosNoSeGuardaNiDejaBitacoraPropia() {
+        Huesped h = conocido("Ana Privada", "Ecuatoriana");
+        checkIn(en(rh1, huesped("AB1", true)));
+        assertThat(rh1.getAlojamientos()).singleElement().extracting(Alojamiento::getHuesped).isSameAs(h);
+        verify(huespedes, never()).save(any());
+        verify(bitacora).registrar(actor, AccionBitacora.CHECK_IN, "Reserva", reservaId.toString());
+        verifyNoMoreInteractions(bitacora);
+    }
+
+    @Test
+    void siSoloCambiaLaNacionalidadTambienSeActualiza() {
+        Huesped h = conocido("Ana Privada", "Peruana");
+        checkIn(en(rh1, huesped("AB1", true)));
+        assertThat(h.getNacionalidad()).isEqualTo("Ecuatoriana");
+        verify(huespedes).save(h);
+        verify(bitacora).registrar(actor, AccionBitacora.MODIFICAR, "Huesped", h.getId().toString());
+    }
+
+    /** Con la reserva bloqueada, un pago simultáneo no cambia el saldo mientras se cierra. */
+    @Test
+    void checkOutBloqueaLaReservaYSusHabitacionesAntesDeCalcularElSaldo() {
+        enCurso("115.00");
+        service.registrarCheckOut(reservaId, false, actor);
+        InOrder orden = inOrder(reservas, habitaciones, pagos, bitacora);
+        orden.verify(reservas).buscarConBloqueo(reservaId);
+        orden.verify(habitaciones).bloquearEnOrden(anyCollection());
+        orden.verify(pagos).sumarPorReserva(reservaId);
+        orden.verify(bitacora).registrar(actor, AccionBitacora.CHECK_OUT, "Reserva", reservaId.toString());
     }
 }
