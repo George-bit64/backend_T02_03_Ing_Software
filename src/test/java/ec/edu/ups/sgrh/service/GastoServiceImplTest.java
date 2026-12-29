@@ -14,21 +14,30 @@ import ec.edu.ups.sgrh.response.GastoResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -124,5 +133,68 @@ class GastoServiceImplTest {
         assertEquals("hasta", assertThrows(ReglaNegocioException.class,
                 () -> service.listar(HOY, HOY.minusDays(1), PageRequest.of(0, 20))).getCampo());
         assertThrows(RecursoNoEncontradoException.class, () -> service.obtener(UUID.randomUUID()));
+    }
+
+    /** A-08: la cuenta se bloquea antes de leerla, para que no cambie entre la validación y el guardado. */
+    @Test
+    void bloqueaLasCuentasAntesDeLeerlasYGuarda() {
+        GastoResponse r = registrar(HOY, "5.1", "45.50");
+        InOrder orden = inOrder(contabilidad, cuentas, gastos, bitacora);
+        orden.verify(contabilidad).bloquearCuentasGasto("5.1", FormaPago.TARJETA);
+        orden.verify(cuentas).findById("5.1");
+        orden.verify(gastos).existeComprobante("Proveedor", "F-1");
+        orden.verify(gastos).save(any(Gasto.class));
+        orden.verify(contabilidad).registrarGasto(any(Gasto.class));
+        orden.verify(bitacora).registrar(actor, AccionBitacora.CREAR, "Gasto", r.id().toString());
+    }
+
+    @Test
+    void siFallaElAsientoElErrorLlegaYNoQuedaBitacora() {
+        ReglaNegocioException error = new ReglaNegocioException("No hay regla contable", "formaPago");
+        doThrow(error).when(contabilidad).registrarGasto(any(Gasto.class));
+        assertThatExceptionOfType(ReglaNegocioException.class)
+                .isThrownBy(() -> registrar(HOY, "5.1", "45.50")).isSameAs(error);
+        verifyNoInteractions(bitacora);
+    }
+
+    private Gasto guardado() {
+        Gasto g = new Gasto();
+        g.setId(UUID.randomUUID());
+        g.setCuenta(cuenta);
+        g.setFecha(HOY);
+        g.setProveedor("Proveedor");
+        g.setConcepto("Concepto");
+        g.setValor(new BigDecimal("45.50"));
+        g.setNumeroComprobante("F-1");
+        g.setFormaPago(FormaPago.EFECTIVO);
+        return g;
+    }
+
+    private static GastoResponse esperado(Gasto g) {
+        return new GastoResponse(g.getId(), HOY, "Proveedor", "Concepto", "5.1", new BigDecimal("45.50"), "F-1",
+                "EFECTIVO");
+    }
+
+    /** Una fecha omitida equivale a no limitar por ese lado; el orden siempre es el mismo. */
+    @ParameterizedTest
+    @CsvSource({
+            "          ,           , 0001-01-01, 9999-12-31",
+            "2026-12-01,           , 2026-12-01, 9999-12-31",
+            "          , 2026-12-28, 0001-01-01, 2026-12-28",
+            "2026-12-28, 2026-12-28, 2026-12-28, 2026-12-28"
+    })
+    void listarAplicaElRangoYUnOrdenFijo(LocalDate desde, LocalDate hasta, LocalDate desdeReal, LocalDate hastaReal) {
+        Gasto g = guardado();
+        when(gastos.findByFechaBetween(desdeReal, hastaReal, PageRequest.of(1, 5, Sort.by("fecha", "id"))))
+                .thenReturn(new PageImpl<>(List.of(g)));
+        assertThat(service.listar(desde, hasta, PageRequest.of(1, 5, Sort.by("proveedor"))))
+                .containsExactly(esperado(g));
+    }
+
+    @Test
+    void obtenerDevuelveElGastoGuardado() {
+        Gasto g = guardado();
+        when(gastos.findById(g.getId())).thenReturn(Optional.of(g));
+        assertThat(service.obtener(g.getId())).isEqualTo(esperado(g));
     }
 }
