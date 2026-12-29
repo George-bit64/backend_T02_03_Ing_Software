@@ -2,12 +2,17 @@ package ec.edu.ups.sgrh.service;
 
 import ec.edu.ups.sgrh.exception.ReglaNegocioException;
 import ec.edu.ups.sgrh.model.EstadoReserva;
+import ec.edu.ups.sgrh.model.TipoIdentificacion;
 import ec.edu.ups.sgrh.repository.HabitacionRepository;
 import ec.edu.ups.sgrh.repository.HuespedRepository;
 import ec.edu.ups.sgrh.repository.LineaAsientoRepository;
 import ec.edu.ups.sgrh.repository.ReservaHabitacionRepository;
 import ec.edu.ups.sgrh.request.AgrupacionOcupacion;
+import ec.edu.ups.sgrh.response.HuespedRegistradoResponse;
+import ec.edu.ups.sgrh.response.LibroDiarioResponse;
+import ec.edu.ups.sgrh.response.LineaDiarioResponse;
 import ec.edu.ups.sgrh.response.OcupacionPeriodoResponse;
+import ec.edu.ups.sgrh.response.RegistroHuespedesResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -20,9 +25,11 @@ import java.time.ZoneId;
 import java.util.EnumSet;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -104,5 +111,56 @@ class ReporteServiceImplTest {
     private static String fila(OcupacionPeriodoResponse p) {
         return p.periodo() + " " + p.ocupadas() + "/" + p.disponibles() + " " + p.porcentajeOcupacion() + " "
                 + p.ingresoNoches() + " " + p.tarifaPromedio() + " " + p.ingresoPorHabitacionDisponible();
+    }
+
+    private record Linea(LocalDate getFecha, Integer getNumero, String getCuentaCodigo, String getCuentaNombre,
+                         String getDetalle, BigDecimal getDebe, BigDecimal getHaber)
+            implements LineaAsientoRepository.LineaDiario {
+    }
+
+    private record Alojado(TipoIdentificacion getTipoIdentificacion, String getIdentificacion, String getNombres,
+                           String getNacionalidad, String getHabitacion, OffsetDateTime getEntrada,
+                           OffsetDateTime getSalida, LocalDate getSalidaPrevista)
+            implements HuespedRepository.HuespedAlojado {
+    }
+
+    @Test
+    void elLibroDiarioConservaElOrdenYSumaDebeYHaber() {
+        BigDecimal cero = new BigDecimal("0.00");
+        BigDecimal valor = new BigDecimal("20.10");
+        BigDecimal otro = new BigDecimal("0.95");
+        when(lineas.buscarLibroDiario(HOY.minusDays(1), HOY)).thenReturn(List.of(
+                new Linea(HOY, 7, "1.1", "Caja", "Pago", valor, cero),
+                new Linea(HOY, 7, "4.1", "Hospedaje", "Pago", cero, valor),
+                new Linea(HOY, 8, "5.1", "Limpieza", "Gasto", otro, cero)));
+        // La última línea no tiene su par: así se nota si los dos totales salen de la misma columna.
+        assertThat(service.libroDiario(HOY.minusDays(1), HOY)).isEqualTo(new LibroDiarioResponse(HOY.minusDays(1),
+                HOY, List.of(new LineaDiarioResponse(HOY, 7, "1.1", "Caja", "Pago", valor, cero),
+                new LineaDiarioResponse(HOY, 7, "4.1", "Hospedaje", "Pago", cero, valor),
+                new LineaDiarioResponse(HOY, 8, "5.1", "Limpieza", "Gasto", otro, cero)),
+                new BigDecimal("21.05"), valor));
+    }
+
+    @Test
+    void unLibroDiarioSinAsientosTieneTotalesEnCero() {
+        assertThat(service.libroDiario(HOY, HOY)).isEqualTo(new LibroDiarioResponse(HOY, HOY, List.of(),
+                new BigDecimal("0.00"), new BigDecimal("0.00")));
+    }
+
+    /** Las horas salen en la zona del hotel; quien sigue alojado no tiene salida real, pero sí prevista. */
+    @Test
+    void elRegistroDeHuespedesMuestraLasHorasDelHotel() {
+        OffsetDateTime entrada = OffsetDateTime.parse("2026-12-29T02:30:00Z");
+        when(huespedes.buscarRegistro(any(), any())).thenReturn(List.of(
+                new Alojado(TipoIdentificacion.CEDULA, "ID-1", "Persona Uno", "Ecuatoriana", "101", entrada,
+                        OffsetDateTime.parse("2026-12-29T04:59:00Z"), HOY.plusDays(1)),
+                new Alojado(TipoIdentificacion.PASAPORTE, "ID-2", "Persona Dos", "Peruana", "102", entrada, null,
+                        HOY.plusDays(3))));
+        OffsetDateTime enHotel = OffsetDateTime.parse("2026-12-28T21:30:00-05:00");
+        assertThat(service.registroHuespedes(HOY, HOY)).isEqualTo(new RegistroHuespedesResponse(HOY, HOY, List.of(
+                new HuespedRegistradoResponse("CEDULA", "ID-1", "Persona Uno", "Ecuatoriana", "101", enHotel,
+                        OffsetDateTime.parse("2026-12-28T23:59:00-05:00"), HOY.plusDays(1)),
+                new HuespedRegistradoResponse("PASAPORTE", "ID-2", "Persona Dos", "Peruana", "102", enHotel, null,
+                        HOY.plusDays(3))), 2));
     }
 }
